@@ -13,7 +13,7 @@ export const GeneralSection = () => (
         <SettingsGroup label="Idioma">
             <SettingsRow
                 title="Idioma de exibição"
-                description="Escolha o idioma usado no Standin"
+                description="Escolha o idioma usado no BIP"
             >
                 <Button variant="outline" size="sm" disabled>
                     Português (BR)

@@ -38,7 +38,7 @@ export const FRAME_AVATAR = {
     LABEL: "Avatar",
     LABEL_COLOR: "#a3a3a3",
     LABEL_SIZE: "10px",
-    LABEL_FONT: "Inter, system-ui, sans-serif",
+    LABEL_FONT: '"DM Sans Variable", system-ui, sans-serif',
     // The text is drawn at this many times its size, so it stays sharp when the
     // camera zooms in.
     LABEL_RESOLUTION: 4,

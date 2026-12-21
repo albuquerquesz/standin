@@ -54,7 +54,7 @@ const NearbyBubbleLine = ({ line, color }: LineProps) => {
         borderRadius: NEARBY_BUBBLE.RADIUS,
         backgroundColor: color,
         color: NEARBY_BUBBLE.TEXT_COLOR,
-        fontFamily: '"Inter Variable", Inter, system-ui, sans-serif',
+        fontFamily: '"DM Sans Variable", system-ui, sans-serif',
         fontSize: NEARBY_BUBBLE.FONT_SIZE,
         fontWeight: NEARBY_BUBBLE.FONT_WEIGHT,
         lineHeight: `${NEARBY_BUBBLE.LINE_HEIGHT}px`,
