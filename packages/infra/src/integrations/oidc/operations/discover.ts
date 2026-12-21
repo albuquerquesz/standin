@@ -2,6 +2,7 @@ import { OAuthExchangeFailedError } from "@standin/contracts";
 import { OIDC_DISCOVERY_PATH } from "../consts/http";
 import { DiscoverySchema } from "../schemas";
 import type { Discovery } from "../schemas";
+import { normalizeIssuer } from "../utils/normalizeIssuer";
 import { requestOidc } from "../utils/requestOidc";
 import { requireConfig } from "../utils/requireConfig";
 
@@ -15,7 +16,7 @@ const load = async (issuer: string): Promise<Discovery> => {
     const parsed = DiscoverySchema.safeParse(body);
     if (!parsed.success) throw new OAuthExchangeFailedError();
     // The document must be about the issuer that was asked for.
-    if (parsed.data.issuer.replace(/\/+$/, "") !== issuer) {
+    if (normalizeIssuer(parsed.data.issuer) !== issuer) {
         console.error("[OIDC login] the discovery names another issuer");
         throw new OAuthExchangeFailedError();
     }

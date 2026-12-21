@@ -1,3 +1,8 @@
+import type { createRemoteJWKSet } from "jose";
+
+// The keys of the provider, fetched and refreshed by jose.
+export type OidcKeySet = ReturnType<typeof createRemoteJWKSet>;
+
 export type OidcConfig = {
     issuer: string;
     clientId: string;

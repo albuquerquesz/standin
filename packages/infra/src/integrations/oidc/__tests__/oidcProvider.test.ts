@@ -251,6 +251,19 @@ describe("OidcProvider", () => {
             expect(claims.emailVerified).toBe(false);
         });
 
+        it('takes email_verified sent as the text "true"', async () => {
+            const idToken = await signIdToken({
+                claims: { email_verified: "true" },
+            });
+
+            const claims = await OidcProvider.verifyIdToken({
+                idToken,
+                nonce: "nonce-1",
+            });
+
+            expect(claims.emailVerified).toBe(true);
+        });
+
         it("refuses another nonce as an invalid state", async () => {
             const idToken = await signIdToken();
 

@@ -1,14 +1,11 @@
 import { OAUTH_PROVIDERS, OidcEmailUnverifiedError } from "@standin/contracts";
-import type { User } from "@standin/contracts";
 import { GlobalSettingsService, UserService } from "@standin/core";
 import type { OidcClaims } from "@standin/infra";
 import { buildOidcUserName } from "../utils/buildOidcUserName";
+import type { ResolvedSignInUser } from "@/lib/oauth/types";
 
 // How the person was found, which decides whether the photo is imported.
-export type ResolvedOidcUser = {
-    user: User;
-    outcome: "existing" | "linked" | "created";
-};
+export type ResolvedOidcUser = ResolvedSignInUser;
 
 /**
  * Finds the person who is signing in, in this order:

@@ -10,3 +10,6 @@ export const OAUTH_ERROR_CODES = {
     PROVIDER_DISABLED: "oauth_provider_disabled",
     SIGNUP_CLOSED: "signup_closed",
 } as const;
+
+// The password routes are turned off on the instance.
+export const PASSWORD_LOGIN_DISABLED_CODE = "password_login_disabled";

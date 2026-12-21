@@ -6,7 +6,7 @@ import {
 } from "@standin/contracts";
 import { OIDC_CLOCK_TOLERANCE_SECONDS } from "../consts/http";
 import { IdTokenClaimsSchema } from "../schemas";
-import type { OidcClaims } from "../types";
+import type { OidcClaims, OidcKeySet } from "../types";
 import { requireConfig } from "../utils/requireConfig";
 import { discover } from "./discover";
 
@@ -18,7 +18,7 @@ type VerifyIdTokenInput = {
 
 // One key set per url: jose keeps the keys and refetches them on its own when
 // a token names a key it does not know.
-const keySets = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+const keySets = new Map<string, OidcKeySet>();
 
 const getKeySet = (jwksUri: string) => {
     const cached = keySets.get(jwksUri);
@@ -78,7 +78,8 @@ export const verifyIdToken = async ({
     return {
         sub: claims.sub,
         email: claims.email ?? null,
-        emailVerified: claims.email_verified === true,
+        emailVerified:
+            claims.email_verified === true || claims.email_verified === "true",
         name: claims.name ?? null,
         picture: claims.picture ?? null,
     };

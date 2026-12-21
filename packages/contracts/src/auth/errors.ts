@@ -1,5 +1,8 @@
 import { BaseError } from "../errors/base";
-import { OAUTH_ERROR_CODES } from "./consts/oauth-error-codes";
+import {
+    OAUTH_ERROR_CODES,
+    PASSWORD_LOGIN_DISABLED_CODE,
+} from "./consts/oauth-error-codes";
 
 // The `state` of the callback is missing, expired or different from the one in
 // the cookie.
@@ -75,7 +78,7 @@ export class PasswordLoginDisabledError extends BaseError {
     constructor() {
         super(
             "Sign in with an e-mail and a password is not enabled.",
-            "password_login_disabled",
+            PASSWORD_LOGIN_DISABLED_CODE,
             404
         );
     }
