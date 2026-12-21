@@ -7,7 +7,9 @@ const {
     resolveUserProfileMock,
     listPendingMock,
     resolveSpaceSettingsMock,
+    listeningSnapshotMock,
 } = vi.hoisted(() => ({
+    listeningSnapshotMock: vi.fn(),
     resolveSpaceSettingsMock: vi.fn(),
     resolveJoinAccessMock: vi.fn(),
     recheckAccessMock: vi.fn(),
@@ -18,6 +20,13 @@ const {
 
 vi.mock("../../services/resolveUserProfile", () => ({
     resolveUserProfile: resolveUserProfileMock,
+}));
+
+vi.mock("../../music/listening/ListeningSync", () => ({
+    ListeningSync: {
+        snapshot: listeningSnapshotMock,
+        clearUser: vi.fn(),
+    },
 }));
 
 vi.mock("../../services/resolveSpaceSettings", () => ({
@@ -43,6 +52,7 @@ vi.mock("@standin/core", () => ({
 
 import { registerJoinSpace } from "../joinSpace";
 import { PresenceStore } from "../../presence/PresenceStore";
+import { StatusExpiry } from "../../realtime/StatusExpiry";
 
 function createFakeSocket(id: string, userId: string) {
     return {
@@ -85,9 +95,12 @@ function createFakeIo(
             muted: true,
             headphones: false,
             focus: false,
+            availability: "active" as const,
+            customStatus: null,
             announcingSince: null,
             sharingVideoWithAnnouncerSince: null,
             handRaisedSince: null,
+            activeInteractionObjectId: null,
             ...(PROFILES[peer.data.userId] ?? {
                 name: "",
                 profilePictureUrl: null,
@@ -117,12 +130,14 @@ describe("registerJoinSpace", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         PresenceStore.clear();
+        StatusExpiry.clear();
         resolveJoinAccessMock.mockResolvedValue(GUEST);
         recheckAccessMock.mockResolvedValue(GUEST);
         listPendingMock.mockResolvedValue([]);
         resolveSpaceSettingsMock.mockResolvedValue({
             enableSendNearbyInMapView: true,
         });
+        listeningSnapshotMock.mockReturnValue([]);
         resolveAvatarSheetFileIdMock.mockResolvedValue(null);
         resolveUserProfileMock.mockImplementation(
             async (userId: string) =>
@@ -143,6 +158,8 @@ describe("registerJoinSpace", () => {
         expect(socketB.data.spaceId).toBe("space-1");
         expect(socketB.emit).toHaveBeenCalledWith("space:joined", {
             settings: { enableSendNearbyInMapView: true },
+            listening: [],
+            activeObjects: [],
             peers: [
                 {
                     socketId: "socket-a",
@@ -153,6 +170,8 @@ describe("registerJoinSpace", () => {
                     muted: true,
                     headphones: false,
                     focus: false,
+                    availability: "active" as const,
+                    customStatus: null,
                 },
             ],
         });
@@ -168,11 +187,11 @@ describe("registerJoinSpace", () => {
         registerJoinSpace(io as any, socketB as any);
         await getJoinHandler(socketB)?.(validPayload);
 
-        expect(resolveAvatarSheetFileIdMock).not.toHaveBeenCalledWith(
-            "user-a"
-        );
+        expect(resolveAvatarSheetFileIdMock).not.toHaveBeenCalledWith("user-a");
         expect(socketB.emit).toHaveBeenCalledWith("space:joined", {
             settings: { enableSendNearbyInMapView: true },
+            listening: [],
+            activeObjects: [],
             peers: [
                 {
                     socketId: "socket-a",
@@ -183,6 +202,8 @@ describe("registerJoinSpace", () => {
                     muted: true,
                     headphones: false,
                     focus: false,
+                    availability: "active" as const,
+                    customStatus: null,
                 },
             ],
         });
@@ -208,6 +229,8 @@ describe("registerJoinSpace", () => {
             muted: true,
             headphones: false,
             focus: false,
+            availability: "active" as const,
+            customStatus: null,
         });
     });
 
@@ -230,6 +253,8 @@ describe("registerJoinSpace", () => {
             muted: true,
             headphones: false,
             focus: false,
+            availability: "active" as const,
+            customStatus: null,
         });
     });
 
@@ -282,9 +307,12 @@ describe("registerJoinSpace", () => {
             muted: true,
             headphones: false,
             focus: false,
+            availability: "active" as const,
+            customStatus: null,
             announcingSince: null,
             sharingVideoWithAnnouncerSince: null,
             handRaisedSince: null,
+            activeInteractionObjectId: null,
         });
 
         socket.data.spaceId = "space-1";
@@ -379,7 +407,72 @@ describe("registerJoinSpace", () => {
         expect(newSocket.emit).toHaveBeenCalledWith("space:joined", {
             settings: { enableSendNearbyInMapView: true },
             peers: [],
+            listening: [],
+            activeObjects: [],
         });
+    });
+
+    it("gives who joins later what the people inside are playing", async () => {
+        const entry = {
+            userId: "user-a",
+            track: {
+                trackId: "t1",
+                title: "ALEXA 2",
+                artists: ["LH CHUCRO"],
+                coverUrl: null,
+                url: "https://open.spotify.com/track/t1",
+                isPlaying: true,
+            },
+        };
+        listeningSnapshotMock.mockReturnValue([entry]);
+        const socket = createFakeSocket("socket-b", "user-b");
+        const io = createFakeIo([], "space:space-1");
+
+        registerJoinSpace(io as any, socket as any);
+        await getJoinHandler(socket)?.(validPayload);
+
+        expect(listeningSnapshotMock).toHaveBeenCalledWith("space-1");
+        expect(socket.emit).toHaveBeenCalledWith(
+            "space:joined",
+            expect.objectContaining({ listening: [entry] })
+        );
+    });
+
+    it("tells who joins later what each person inside has open", async () => {
+        PresenceStore.add("space-1", {
+            socketId: "socket-a",
+            userId: "user-a",
+            name: "",
+            profilePictureUrl: null,
+            avatarSheetFileId: null,
+            muted: true,
+            headphones: false,
+            focus: false,
+            availability: "active" as const,
+            customStatus: null,
+            announcingSince: null,
+            sharingVideoWithAnnouncerSince: null,
+            handRaisedSince: null,
+            activeInteractionObjectId: "object-1",
+        });
+        const socket = createFakeSocket("socket-b", "user-b");
+        const io = createFakeIo([], "space:space-1");
+
+        registerJoinSpace(io as any, socket as any);
+        await getJoinHandler(socket)?.(validPayload);
+
+        expect(socket.emit).toHaveBeenCalledWith(
+            "space:joined",
+            expect.objectContaining({
+                activeObjects: [
+                    {
+                        socketId: "socket-a",
+                        userId: "user-a",
+                        objectId: "object-1",
+                    },
+                ],
+            })
+        );
     });
 
     it("does not touch peers belonging to a different account", async () => {
@@ -479,6 +572,39 @@ describe("registerJoinSpace", () => {
             "space:joined",
             expect.anything()
         );
+    });
+
+    it("drops the status timer of the socket that changes space", async () => {
+        const socket = createFakeSocket("socket-b", "user-b");
+        registerJoinSpace(
+            createFakeIo([], "space:space-1") as any,
+            socket as any
+        );
+        await getJoinHandler(socket)?.(validPayload);
+        StatusExpiry.schedule("socket-b", Date.now() + 60_000, vi.fn());
+        expect(StatusExpiry.size()).toBe(1);
+
+        socket.data.spaceId = "space-1";
+        await getJoinHandler(socket)?.({ spaceId: "space-2" });
+
+        expect(StatusExpiry.size()).toBe(0);
+    });
+
+    it("drops the status timer of a guest put out right after joining", async () => {
+        resolveJoinAccessMock.mockResolvedValue(GUEST);
+        recheckAccessMock.mockImplementation(async () => {
+            StatusExpiry.schedule("socket-g", Date.now() + 60_000, vi.fn());
+            return null;
+        });
+        const socket = createFakeSocket("socket-g", "user-g");
+        registerJoinSpace(
+            createFakeIo([], "space:space-1") as any,
+            socket as any
+        );
+
+        await getJoinHandler(socket)?.(validPayload);
+
+        expect(StatusExpiry.size()).toBe(0);
     });
 
     it("does not look again at a member: the organization does not end by itself in a join", async () => {

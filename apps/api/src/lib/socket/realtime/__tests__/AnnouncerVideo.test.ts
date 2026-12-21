@@ -15,9 +15,12 @@ const presence = (
     muted: false,
     headphones: false,
     focus: false,
+    availability: "active" as const,
+    customStatus: null,
     announcingSince,
     sharingVideoWithAnnouncerSince: sharingSince,
     handRaisedSince: null,
+    activeInteractionObjectId: null,
 });
 
 const fakeRoom = (hasPeer: boolean) => ({

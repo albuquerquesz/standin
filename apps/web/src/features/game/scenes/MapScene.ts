@@ -11,8 +11,10 @@ import {
     PLAYER_DIRECTIONS,
     type PlayerPosition,
     type RoomDoorState,
+    type AmbientRange,
     type ProximityPreset,
     DEFAULT_PROXIMITY_PRESET,
+    SPACE_TELEPORT_COUNT_MAX,
 } from "@standin/contracts";
 import {
     GAME_SCENE_KEYS,
@@ -45,6 +47,12 @@ import { PathWalker } from "@/features/game/lib/PathWalker";
 import { TileMover } from "@/features/game/lib/TileMover";
 import { WALK_EVENTS } from "@/features/game/consts/walk-events";
 import { DESK_EVENTS, DESK_REACH_PX } from "@/features/game/consts/desk";
+import {
+    WEBSITE_EVENTS,
+    WEBSITE_REACH_PX,
+} from "@/features/game/consts/website";
+import { findWebsitesInReach } from "@/features/game/utils/findWebsitesInReach";
+import { buildWebsiteAreas } from "@/features/game/utils/buildWebsiteAreas";
 import { REMOTE_SELECTION_EVENTS } from "@/features/game/consts/remote-selection";
 import type { WalkPurpose } from "@/features/game/types/walk";
 import { splitDeskAreas } from "@/features/game/utils/splitDeskAreas";
@@ -53,9 +61,11 @@ import { isWithinReach } from "@/features/game/utils/isWithinReach";
 import { ZONE_EVENTS } from "@/features/game/consts/zone";
 import { buildZoneAreas } from "@/features/game/utils/buildZoneAreas";
 import { findAreaGoals } from "@/features/game/utils/findAreaGoals";
-import type { HoverTarget } from "@/features/game/types/hover";
+import type { HoverState, HoverTarget } from "@/features/game/types/hover";
 import { TileCursor } from "@/features/game/lib/TileCursor";
+import { teleportWhenBlockedPreference } from "@/features/game/lib/teleportWhenBlockedPreference";
 import { findPath, getStandingPoint } from "@/features/game/utils/findPath";
+import { planTeleport } from "@/features/game/utils/planTeleport";
 import {
     getCellAt,
     getCellCenter,
@@ -86,8 +96,13 @@ import { outputVolumePreference } from "@/features/media-devices/lib/audioSettin
 import { EmojiTextureCache } from "@/features/game/lib/EmojiTextureCache";
 import { EmoteParticles } from "@/features/game/lib/EmoteParticles";
 import { ConfettiParticles } from "@/features/game/lib/ConfettiParticles";
+import { MusicNoteParticles } from "@/features/game/lib/MusicNoteParticles";
+import type { MusicNoteSource } from "@/features/game/types/musicNotes";
+import { isMotionReduced } from "@/features/game/utils/isMotionReduced";
+import { prefersReducedMotion } from "@/features/game/utils/prefersReducedMotion";
 import { EmoteRateLimiter } from "@/features/game/lib/EmoteRateLimiter";
 import { EMOTE_EVENTS } from "@/features/game/consts/emote";
+import { WAVE } from "@/features/emotes/consts/wave";
 import {
     CONFETTI_PARTY_EMOJI,
     CONFETTI_RATE_LIMIT,
@@ -175,6 +190,7 @@ import { hasPlacedChanges } from "@/features/game/utils/hasPlacedChanges";
 import { PlacedObjectsSync } from "@/features/game/lib/PlacedObjectsSync";
 import { SolidColliders } from "@/features/game/lib/SolidColliders";
 import { AvatarOutline } from "@/features/game/lib/AvatarOutline";
+import { RemoteAvatarOutlines } from "@/features/game/lib/RemoteAvatarOutlines";
 import {
     findHoveredTarget,
     getHoverClickEvent,
@@ -206,6 +222,12 @@ import { PendingProfilePictures } from "@/features/game/lib/PendingProfilePictur
 import { PendingUserNames } from "@/features/game/lib/PendingUserNames";
 import { RemoteSelection } from "@/features/game/lib/RemoteSelection";
 import { calculatePresetVolume } from "@/features/game/multiplayer/utils/proximityRadii";
+import { AmbientConversations } from "@/features/ambient/lib/AmbientConversations";
+import {
+    AMBIENT_CONVERSATION_LABEL,
+    AMBIENT_EVENTS,
+} from "@/features/ambient/consts/ambientConversation";
+import type { AmbientSettings } from "@/features/ambient/types";
 import { ROOM_DOOR_PADLOCK } from "@/features/game/consts/room-door";
 import padlockUrl from "@assets/game/lock.png";
 
@@ -232,6 +254,12 @@ export class MapScene extends Phaser.Scene {
     private isWalkReported = false;
     private deskHoverController: HoverTargetController | null = null;
     private zoneHoverController: HoverTargetController | null = null;
+    // The objects that embed a website: outlined, and clicked to open a card.
+    private websiteHoverController: HoverTargetController | null = null;
+    // Where those objects are, and which of them the page was last told the
+    // avatar is within reach of (a sorted signature, so only a change is told).
+    private websiteAreas: HoverTarget[] = [];
+    private websitesInReachReported = "";
     // The desks and the named zones: places the double click walks to, and
     // where the mark of a tile is not drawn.
     private deskAreas: HoverTarget[] = [];
@@ -288,10 +316,19 @@ export class MapScene extends Phaser.Scene {
         direction: PLAYER_DIRECTIONS.DOWN,
         isSitting: false,
         isDancing: false,
+        teleportCount: 0,
     };
+    // Goes up on each teleport and wraps, sent with the position so the others
+    // show the jump at once even if a message is lost.
+    private teleportCount = 0;
     private readonly remoteHoverPool = new Map<string, HoverTarget>();
     private emoteParticles: EmoteParticles | null = null;
     private confettiParticles: ConfettiParticles | null = null;
+    private musicNoteParticles: MusicNoteParticles | null = null;
+    // The people whose music plays now, by user id, and whether the app turned
+    // the motion off (the system preference is read on each frame).
+    private listeningUserIds: ReadonlySet<string> = new Set();
+    private isAppMotionReduced = false;
     private footsteps: Footsteps | null = null;
     private footstepSounds: FootstepSounds | null = null;
     // The output volume of the settings for the frame in progress, read once so
@@ -328,6 +365,10 @@ export class MapScene extends Phaser.Scene {
     private remoteHoverController: HoverTargetController | null = null;
     // The remote avatar the mouse clicked, whose tag shows the photo.
     private readonly remoteSelection = new RemoteSelection();
+    // The avatar of another person the mouse is on, by socket id. It and the
+    // selected one get the same outline as the avatar of the local person.
+    private hoveredRemoteId: string | null = null;
+    private remoteOutlines: RemoteAvatarOutlines | null = null;
     // Names that arrived before the avatar they belong to was made.
     private readonly pendingUserNames = new PendingUserNames();
     // Profile pictures that arrived before the avatar they belong to was made.
@@ -353,6 +394,14 @@ export class MapScene extends Phaser.Scene {
     private anyPeerAudible = false;
     // The reach of the voice and video of the space, set by the owner.
     private proximityPreset: ProximityPreset = DEFAULT_PROXIMITY_PRESET;
+    // The conversations overheard from the ring beyond the voice.
+    private readonly ambient = new AmbientConversations();
+    private ambientHoverController: HoverTargetController | null = null;
+    private ambientOutlines: RemoteAvatarOutlines | null = null;
+    private readonly ambientHoverTargets: HoverTarget[] = [];
+    // Reused between frames, so a person overheard for a while builds one
+    // target and no more.
+    private readonly ambientHoverPool = new Map<string, HoverTarget>();
     private proximityListener: ((anyPeerAudible: boolean) => void) | null =
         null;
     private peerDistanceListener:
@@ -508,6 +557,12 @@ export class MapScene extends Phaser.Scene {
             DESK_EVENTS.HOVER_CHANGED
         );
 
+        this.websiteHoverController = new HoverTargetController(
+            this,
+            WEBSITE_EVENTS.HOVER_CHANGED,
+            { drawsOutline: true, setsCursor: true, followsRender: true }
+        );
+
         // Created after the desk one on purpose: a click on the avatar is a
         // click on the empty map for the desks, which closes the profile card,
         // and the avatar one runs after it to open it again.
@@ -525,15 +580,42 @@ export class MapScene extends Phaser.Scene {
             REMOTE_AVATAR_EVENTS.HOVER_CHANGED,
             { drawsOutline: false, setsCursor: true }
         );
+        const createRemoteOutline = (socketId: string) => {
+            const avatar = this.remoteAvatars.get(socketId);
+            return avatar ? new AvatarOutline(this, avatar.gameObject) : null;
+        };
+        this.remoteOutlines = new RemoteAvatarOutlines(createRemoteOutline);
+        // The people whose conversation is overheard are named on hover and
+        // outlined for a moment when it starts. Their own controller, so it
+        // never takes the click or the cursor of the avatar.
+        this.ambientOutlines = new RemoteAvatarOutlines(createRemoteOutline);
+        this.ambientHoverController = new HoverTargetController(
+            this,
+            AMBIENT_EVENTS.HOVER_CHANGED,
+            { drawsOutline: false, setsCursor: false }
+        );
+        const onRemoteHover = (hover: HoverState | null) => {
+            this.hoveredRemoteId = hover?.id ?? null;
+        };
+        this.game.events.on(REMOTE_AVATAR_EVENTS.HOVER_CHANGED, onRemoteHover);
         const remoteClickEvent = getHoverClickEvent(
             REMOTE_AVATAR_EVENTS.HOVER_CHANGED
         );
         const onRemoteClick = (socketId: string | null) =>
             this.selectRemoteAvatar(socketId);
         this.game.events.on(remoteClickEvent, onRemoteClick);
-        this.events.once(Phaser.Scenes.Events.SHUTDOWN, () =>
-            this.game.events.off(remoteClickEvent, onRemoteClick)
-        );
+        this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+            this.game.events.off(remoteClickEvent, onRemoteClick);
+            this.game.events.off(
+                REMOTE_AVATAR_EVENTS.HOVER_CHANGED,
+                onRemoteHover
+            );
+            this.remoteOutlines?.destroy();
+            this.remoteOutlines = null;
+            this.ambientOutlines?.destroy();
+            this.ambientOutlines = null;
+            this.ambientHoverController = null;
+        });
 
         this.playerOutline = new AvatarOutline(this, this.player.gameObject);
         const onPlayerHover = (hover: unknown) => {
@@ -560,6 +642,7 @@ export class MapScene extends Phaser.Scene {
         );
 
         this.confettiParticles = new ConfettiParticles(this);
+        this.musicNoteParticles = new MusicNoteParticles(this);
 
         this.footstepSounds = new FootstepSounds();
         const footstepSounds = this.footstepSounds;
@@ -581,6 +664,8 @@ export class MapScene extends Phaser.Scene {
             this.emoteParticles = null;
             this.confettiParticles?.destroy();
             this.confettiParticles = null;
+            this.musicNoteParticles?.destroy();
+            this.musicNoteParticles = null;
             this.emoteTextures?.destroy();
             this.emoteTextures = null;
             this.emoteRateLimiter.clear();
@@ -651,6 +736,13 @@ export class MapScene extends Phaser.Scene {
             );
             this.deskHoverController?.setTargets(this.deskAreas);
             this.refreshDeskClaims();
+            this.websiteAreas = buildWebsiteAreas(
+                placed,
+                assetsById,
+                tilemap.heightInPixels
+            );
+            this.websiteHoverController?.setTargets(this.websiteAreas);
+            this.updateWebsitesInReach();
 
             const doors = buildRoomDoors(
                 placed,
@@ -751,9 +843,11 @@ export class MapScene extends Phaser.Scene {
         this.interactionController?.update();
         this.zoneHoverController?.update();
         this.deskHoverController?.update();
+        this.websiteHoverController?.update();
         this.updatePlayerHover();
         this.updateTileCursor();
         this.updateAtOwnDesk();
+        this.updateWebsitesInReach();
         this.updateTravel();
         this.frameDelta = delta;
         this.remoteAvatars.forEach(this.updateRemoteAvatar);
@@ -764,6 +858,7 @@ export class MapScene extends Phaser.Scene {
         this.updateRemoteHover();
         this.emoteParticles?.update(delta);
         this.confettiParticles?.update(delta);
+        this.updateMusicNotes(delta);
         this.emitLocalPosition();
         this.updateRemoteVolumes(time);
     }
@@ -923,6 +1018,7 @@ export class MapScene extends Phaser.Scene {
         this.canPanCamera = guards?.canPan ?? (() => true);
         this.isDecorating = guards !== null;
         this.deskHoverController?.setEnabled(guards === null);
+        this.websiteHoverController?.setEnabled(guards === null);
         this.zoneHoverController?.setEnabled(guards === null);
         this.playerHoverController?.setEnabled(guards === null);
         this.remoteHoverController?.setEnabled(guards === null);
@@ -1011,12 +1107,43 @@ export class MapScene extends Phaser.Scene {
             (area !== null && this.startWalkToArea(area, world)) ||
             this.startWalk(goal);
         if (!isStarted) {
+            if (this.teleportToCell(goal)) return;
             this.game.events.emit(WALK_EVENTS.FAILED);
             return;
         }
 
         player.standUp();
         this.cameraController?.recenterOn(player.gameObject);
+    }
+
+    // Jumps to the tile that was clicked when no walk has a way there. Only
+    // when the person allows it and the tile is open, outside what is
+    // forbidden and in reach. The position goes out like any other, so the
+    // others see the jump. False leaves things as they were.
+    private teleportToCell(goal: Cell): boolean {
+        const { player } = this;
+        if (!player || !teleportWhenBlockedPreference.get()) return false;
+
+        const isBlocked = this.getSolidIndex(0);
+        const target = planTeleport({
+            goal,
+            origin: getCellAt(player),
+            isOpen: (cell) => this.isCellWalkable(cell, 0),
+            isForbidden: (cell) => this.isForbiddenTile(cell),
+        });
+        if (!target) return false;
+
+        const point = getStandingPoint(target, (spot) => !isBlocked(spot));
+        if (!point) return false;
+
+        this.pathWalker.cancel();
+        this.tileMover?.cancel();
+        player.standUp();
+        player.teleportTo(point.x, point.y);
+        this.teleportCount =
+            (this.teleportCount + 1) % (SPACE_TELEPORT_COUNT_MAX + 1);
+        this.cameraController?.recenterOn(player.gameObject);
+        return true;
     }
 
     // Who holds which desk, from the page. The desk of the person is where
@@ -1077,6 +1204,44 @@ export class MapScene extends Phaser.Scene {
 
         this.isAtOwnDeskReported = isAt;
         this.game.events.emit(DESK_EVENTS.AT_OWN_DESK_CHANGED, isAt);
+    }
+
+    // Tells the page which website objects the avatar is within reach of, when
+    // that changes. A few numbers are compared, so it costs nothing in a frame.
+    private updateWebsitesInReach(): void {
+        const { player } = this;
+        // Most maps have none, and then there is nothing to compare.
+        if (
+            this.websiteAreas.length === 0 &&
+            this.websitesInReachReported === ""
+        ) {
+            return;
+        }
+
+        const ids = player
+            ? findWebsitesInReach(this.websiteAreas, player, WEBSITE_REACH_PX)
+            : [];
+        const signature = ids.join("|");
+        if (signature === this.websitesInReachReported) return;
+
+        this.websitesInReachReported = signature;
+        this.game.events.emit(WEBSITE_EVENTS.IN_REACH_CHANGED, ids);
+    }
+
+    // Walks to the reach of an object that embeds a website. False when the
+    // object is not one or there is no way there.
+    walkToWebsite(objectId: string): boolean {
+        const { player } = this;
+        const area = this.websiteAreas.find(({ id }) => id === objectId);
+        if (!player || !area || isGameInputSuspended()) return false;
+
+        const { x, y, width, height } = area.bounds;
+        return this.startPurposeWalk({ kind: "website" }, () =>
+            this.startWalkToArea(area, {
+                x: x + width / 2,
+                y: y + height / 2,
+            })
+        );
     }
 
     // Walks to the desk of the person, to a free seat of it first. False when
@@ -1395,6 +1560,49 @@ export class MapScene extends Phaser.Scene {
         }
         remoteHoverController.setTargets(this.remoteHoverTargets);
         remoteHoverController.update();
+        this.remoteOutlines?.update(
+            this.hoveredRemoteId,
+            this.remoteSelection.id
+        );
+        this.updateAmbientHover();
+    }
+
+    // The avatars of the people whose conversation is overheard are targets
+    // that carry the label of the tooltip, and the ones whose conversation just
+    // started are outlined until the highlight ends.
+    private updateAmbientHover(): void {
+        const { ambientHoverController } = this;
+        if (!ambientHoverController) return;
+
+        this.ambientHoverTargets.length = 0;
+        this.ambient.getOverheard().forEach((socketId) => {
+            const avatar = this.remoteAvatars.get(socketId);
+            if (!avatar) return;
+
+            let target = this.ambientHoverPool.get(socketId);
+            if (!target) {
+                target = {
+                    id: socketId,
+                    bounds: getAvatarHitRect(avatar.gameObject),
+                    label: AMBIENT_CONVERSATION_LABEL,
+                };
+                this.ambientHoverPool.set(socketId, target);
+            }
+            writeAvatarHitRect(avatar.gameObject, target.bounds);
+            this.ambientHoverTargets.push(target);
+        });
+        if (this.ambientHoverPool.size > this.ambient.getOverheard().size) {
+            this.ambientHoverPool.forEach((_target, socketId) => {
+                if (!this.ambient.getOverheard().has(socketId)) {
+                    this.ambientHoverPool.delete(socketId);
+                }
+            });
+        }
+        ambientHoverController.setTargets(this.ambientHoverTargets);
+        ambientHoverController.update();
+        this.ambientOutlines?.showOnly(
+            this.ambient.getHighlighted(this.time.now)
+        );
     }
 
     private readonly collectRemoteHoverTarget = (
@@ -1430,6 +1638,12 @@ export class MapScene extends Phaser.Scene {
             this.remoteAvatars.get(id)
         );
         this.reportRemoteSelection();
+    }
+
+    // The page closed the card of the selected person: the selection ends, the
+    // same as a click on the empty map.
+    clearRemoteSelection(): void {
+        this.selectRemoteAvatar(null);
     }
 
     // Tells the page which person is selected, only when it changed.
@@ -1597,6 +1811,9 @@ export class MapScene extends Phaser.Scene {
     removeRemoteAvatar(socketId: string): void {
         this.remoteSelection.remove(socketId);
         this.reportRemoteSelection();
+        this.remoteOutlines?.release(socketId);
+        this.ambientOutlines?.release(socketId);
+        this.ambient.forget(socketId);
         this.avatarSheets?.release(socketId);
         this.remoteAvatars.get(socketId)?.destroy();
         this.remoteAvatars.delete(socketId);
@@ -1613,6 +1830,8 @@ export class MapScene extends Phaser.Scene {
     clearRemoteAvatars(): void {
         this.remoteSelection.clear();
         this.reportRemoteSelection();
+        this.remoteOutlines?.destroy();
+        this.ambientOutlines?.destroy();
         this.remoteAvatars.forEach((_avatar, socketId) =>
             this.avatarSheets?.release(socketId)
         );
@@ -1640,7 +1859,7 @@ export class MapScene extends Phaser.Scene {
         const avatar = this.remoteAvatars.get(socketId);
         if (!avatar) return;
 
-        avatar.move(position.x, position.y);
+        avatar.move(position.x, position.y, position.teleportCount);
         avatar.updateAnimation(position.direction);
         avatar.setSitting(position.isSitting);
         avatar.setDancing(position.isDancing);
@@ -1682,6 +1901,99 @@ export class MapScene extends Phaser.Scene {
         if (this.getCommunicationDistanceTo(avatar) > emoteRadius) return;
 
         this.burstConfetti(avatar.gameObject);
+    }
+
+    // Who plays music now. The notes rise from these avatars while they are near.
+    setListeningUserIds(userIds: ReadonlySet<string>): void {
+        this.listeningUserIds = userIds;
+    }
+
+    // The in-app switch for less motion, on top of the system preference.
+    setAppMotionReduced(isReduced: boolean): void {
+        this.isAppMotionReduced = isReduced;
+    }
+
+    private updateMusicNotes(delta: number): void {
+        const isReduced = isMotionReduced(
+            prefersReducedMotion(),
+            this.isAppMotionReduced
+        );
+        this.musicNoteParticles?.update(
+            delta,
+            isReduced ? [] : this.collectMusicNoteSources(),
+            isReduced
+        );
+    }
+
+    // The avatars that play music and are seen by the local person: theirs
+    // always, the others only within the range of an emote and in the same
+    // private room, so a locked room never shows its music.
+    private collectMusicNoteSources(): MusicNoteSource[] {
+        const { player } = this;
+        if (!player || this.listeningUserIds.size === 0) return [];
+
+        const sources: MusicNoteSource[] = [];
+        const localUserId = this.localUserProfile?.userId;
+        if (localUserId && this.listeningUserIds.has(localUserId)) {
+            sources.push({ key: localUserId, feet: player.gameObject });
+        }
+
+        const reach = getEmoteRadius(this.proximityPreset);
+        this.remoteUserIds.forEach((userId, socketId) => {
+            if (!this.listeningUserIds.has(userId)) return;
+
+            const avatar = this.remoteAvatars.get(socketId);
+            if (!avatar?.hasPosition) return;
+            if (this.getCommunicationDistanceTo(avatar) > reach) return;
+
+            sources.push({ key: userId, feet: avatar.gameObject });
+        });
+        return sources;
+    }
+
+    private isWithinEmoteReach(avatar: RemoteAvatar): boolean {
+        return (
+            avatar.hasPosition &&
+            this.getCommunicationDistanceTo(avatar) <=
+                getEmoteRadius(this.proximityPreset)
+        );
+    }
+
+    // Whether any tab of a person is placed and inside the reach of an emote,
+    // in the same private room: the rule the server uses for a wave to reach
+    // them. An avatar with no position yet stands at the local spawn, so it is
+    // never near.
+    isPersonNear(userId: string): boolean {
+        if (!this.player) return false;
+
+        for (const [socketId, remoteUserId] of this.remoteUserIds) {
+            if (remoteUserId !== userId) continue;
+
+            const avatar = this.remoteAvatars.get(socketId);
+            if (avatar && this.isWithinEmoteReach(avatar)) return true;
+        }
+        return false;
+    }
+
+    // A peer waved at the local person. Shows the wave over the sender and
+    // answers who it was, or null when it is out of reach, so the caller only
+    // makes a sound for a wave that was shown. The wave shares the emote limit
+    // of the peer, so a flood of emotes can also hold back a wave.
+    applyRemoteWave(socketId: string): string | null {
+        const avatar = this.remoteAvatars.get(socketId);
+        const userId = this.remoteUserIds.get(socketId);
+        if (!avatar || !userId || !this.player) return null;
+        if (!this.emoteRateLimiter.allow(socketId, this.time.now)) return null;
+        if (!this.isWithinEmoteReach(avatar)) return null;
+
+        this.emoteParticles?.emit(avatar.gameObject, WAVE.EMOJI, 1);
+        return userId;
+    }
+
+    playLocalWave(): void {
+        if (!this.player) return;
+
+        this.emoteParticles?.emit(this.player.gameObject, WAVE.EMOJI, 1);
     }
 
     playLocalConfetti(): void {
@@ -1807,6 +2119,14 @@ export class MapScene extends Phaser.Scene {
         this.nearbyStore?.setTyping(userId, isTyping);
     }
 
+    // Who is away, by user id. Their avatars stay where they were, with the
+    // moon on the tag.
+    private awayUserIds: ReadonlySet<string> = new Set();
+
+    setAwayUserIds(userIds: ReadonlySet<string>): void {
+        this.awayUserIds = userIds;
+    }
+
     // The chat icon in the name tag of whoever is writing a nearby message.
     private updateTypingMarks(): void {
         const { nearbyStore } = this;
@@ -1824,9 +2144,9 @@ export class MapScene extends Phaser.Scene {
         userId: string,
         socketId: string
     ): void => {
-        this.remoteAvatars
-            .get(socketId)
-            ?.setTyping(this.nearbyStore?.isTyping(userId) ?? false);
+        const avatar = this.remoteAvatars.get(socketId);
+        avatar?.setTyping(this.nearbyStore?.isTyping(userId) ?? false);
+        avatar?.setAway(this.awayUserIds.has(userId));
     };
 
     // The avatar of a person for the bubble: the local one, or the first remote
@@ -1876,6 +2196,18 @@ export class MapScene extends Phaser.Scene {
             this.mapSizePx.height,
             preset
         );
+    }
+
+    // The ambient range of the space and what the person chose about it.
+    setAmbient(range: AmbientRange, settings: AmbientSettings): void {
+        this.ambient.setRange(range);
+        this.ambient.setSettings(settings);
+    }
+
+    // Who is speaking, by user id. The conversations overheard are the speaking
+    // people in the ambient ring.
+    setSpeakingUsers(speakingUserIds: ReadonlySet<string>): void {
+        this.ambient.setSpeakingUserIds(speakingUserIds);
     }
 
     setProximityListener(
@@ -1929,6 +2261,7 @@ export class MapScene extends Phaser.Scene {
         position.direction = this.player.direction;
         position.isSitting = this.player.isSitting;
         position.isDancing = this.player.isDancing;
+        position.teleportCount = this.teleportCount;
         this.broadcastLocalPosition(position);
     }
 
@@ -1949,10 +2282,23 @@ export class MapScene extends Phaser.Scene {
             const distance = this.getCommunicationDistanceTo(avatar);
             distances.set(socketId, distance);
             const volume = calculatePresetVolume(this.proximityPreset, distance);
+            // Only a voice of the proximity ring counts as someone nearby, the
+            // ring beyond is overheard and never opens the microphone.
             if (volume > 0) anyAudible = true;
 
-            updateRemoteVolume(socketId, volume);
+            updateRemoteVolume(
+                socketId,
+                volume > 0
+                    ? volume
+                    : this.ambient.volumeAt(this.proximityPreset, distance)
+            );
         });
+        this.ambient.refresh(
+            this.proximityPreset,
+            distances,
+            this.remoteUserIds,
+            this.time.now
+        );
 
         this.peerDistanceListener?.(distances);
 

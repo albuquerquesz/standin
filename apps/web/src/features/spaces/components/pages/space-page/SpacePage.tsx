@@ -13,9 +13,11 @@ import { GameCanvas } from "@/features/game/components/GameCanvas";
 import { GameControls } from "@/features/game/components/GameControls";
 import { RoomHeader } from "@/features/game/components/RoomHeader";
 import { WalkChip } from "@/features/game/components/WalkChip";
+import { AmbientConversationLabel } from "@/features/ambient/components/AmbientConversationLabel";
 import { ZoneLabel } from "@/features/game/components/ZoneLabel";
 import { useMapRender } from "@/features/game/queries/useMapRender";
 import { useWalkState } from "@/features/game/hooks/useWalkState";
+import { useWaveToasts } from "@/features/emotes/hooks/useWaveToasts";
 import { useSelectedPerson } from "@/features/game/hooks/useSelectedPerson";
 import { WalkToPersonChip } from "@/features/game/components/WalkToPersonChip";
 import { describeWalk } from "@/features/game/utils/describeWalk";
@@ -60,7 +62,10 @@ import { useSpaceMapLock } from "@/features/maps/organizations/hooks/useSpaceMap
 import { LockBanner } from "@/features/spaces/components/pages/space-page/controls/LockBanner";
 import { OwnDeskProfileCard } from "@/features/desks/components/instances/OwnDeskProfileCard";
 import { useProfileCard } from "@/features/users/hooks/useProfileCard";
+import { PersonProfileCard } from "@/features/users/components/instances/PersonProfileCard";
+import { resolveSelectedPerson } from "@/features/users/utils/resolveSelectedPerson";
 import { DeskHoverCard } from "@/features/desks/components/instances/DeskHoverCard";
+import { WebsiteHoverCard } from "@/features/websites/components/instances/WebsiteHoverCard";
 import { Decorator } from "@/features/decorator/components/instances/Decorator";
 import { useDecorateAvailability } from "@/features/decorator/hooks/useDecorateAvailability";
 import { useDecoratorSession } from "@/features/decorator/hooks/useDecoratorSession";
@@ -68,6 +73,15 @@ import type { DecorateAvailability } from "@/features/decorator/types/decorate-a
 import type { DecoratorFocus } from "@/features/decorator/types/decorator-focus";
 import { useGameMapData } from "@/features/game/hooks/useGameMapData";
 import { handRaiseInGrid } from "@/features/spaces/hand-raise/utils/handRaiseInGrid";
+import { AwayBar } from "@/features/users/components/views/AwayBar";
+import { AwayControlsSwitch } from "@/features/users/components/views/AwayControlsSwitch";
+import { AwayLayer } from "@/features/users/components/views/AwayLayer";
+import { useAwayInputLock } from "@/features/users/hooks/useAwayInputLock";
+import { USER_STATUSES } from "@/features/users/consts/user-status";
+import { useUserStatus } from "@/features/users/hooks/useUserStatus";
+import { RemoteStatusesContext } from "@/features/users/contexts/RemoteStatusesContext";
+import { ListeningContext } from "@/features/spaces/music/listening/contexts/ListeningContext";
+import { useListeningNotes } from "@/features/spaces/music/listening/hooks/useListeningNotes";
 import { RaisedHandsContext } from "@/features/spaces/hand-raise/contexts/RaisedHandsContext";
 import { useHandRaiseToasts } from "@/features/spaces/hand-raise/hooks/useHandRaiseToasts";
 import { useLowerHandOutsideGrid } from "@/features/spaces/hand-raise/hooks/useLowerHandOutsideGrid";
@@ -114,6 +128,12 @@ function SpacePageContent({ space }: { space: SpaceDetails }) {
     } = useSpaceSearch();
 
     const { user } = useAuth();
+    // Away takes the person out of the office: a layer over the game, no
+    // controls, and a bar with the way back.
+    const { status, returnToOffice, customStatus } = useUserStatus();
+    const isAway = status === USER_STATUSES.AWAY;
+    useAwayInputLock(isAway);
+    const [chipHost, setChipHost] = useState<HTMLElement | null>(null);
 
     const peoplePanel = usePeoplePanel({ view, selectView });
 
@@ -132,11 +152,15 @@ function SpacePageContent({ space }: { space: SpaceDetails }) {
         soundboard,
         announcing,
         handRaise,
+        listening,
+        statuses,
         onlineUserIds,
         speakingUserIds,
         video,
         sendEmote,
         sendConfetti,
+        sendWave,
+        waveActivity,
         setDancing,
         sendNearbyMessage,
         sendNearbyTyping,
@@ -155,6 +179,8 @@ function SpacePageContent({ space }: { space: SpaceDetails }) {
         sendTyping: sendNearbyTyping,
         isEnabled: isSendNearbyEnabled,
     });
+
+    useListeningNotes(handle?.game ?? null, listening);
 
     const currentRoom = useCurrentRoom(handle?.game ?? null);
     const walk = useWalkState(handle?.game ?? null);
@@ -209,6 +235,18 @@ function SpacePageContent({ space }: { space: SpaceDetails }) {
         selectedPersonId !== null && selectedPersonId !== user.id
             ? selectedPersonId
             : null;
+    // The card of the person whose avatar was clicked.
+    const selectedPerson = resolveSelectedPerson(
+        selectedPersonId,
+        user.id,
+        peopleById
+    );
+    // Waving needs the game, which the card does without while it loads.
+    const personWave = handle && {
+        isPersonNear: handle.isPersonNear,
+        onWave: sendWave,
+        activity: waveActivity,
+    };
     useLocalAvatarSheet(handle?.game ?? null);
     const avatars = new Map(members.map((m) => [m.id, m.profilePictureUrl]));
     useLocalUserProfile(handle?.game ?? null, {
@@ -230,7 +268,11 @@ function SpacePageContent({ space }: { space: SpaceDetails }) {
     // speak, as in a meeting. Near someone on the map one just talks.
     const isGridView =
         stageView === STAGE_VIEWS.GRID && view === SPACE_VIEWS.SPACE;
+    // The site of an object opens over the office and is put away on the grid.
+    const isOfficeView =
+        stageView === STAGE_VIEWS.OFFICE && view === SPACE_VIEWS.SPACE;
     useLowerHandOutsideGrid({ handRaise, isGridView });
+    useWaveToasts({ activity: waveActivity, personOf: (id) => peopleById.get(id) });
     useHandRaiseToasts({
         hands: handRaise.hands,
         personOf: (userId) => peopleById.get(userId),
@@ -295,7 +337,11 @@ function SpacePageContent({ space }: { space: SpaceDetails }) {
                     chatPage={chatPage}
                     isPeopleOpen={peoplePanel.isVisible}
                     onTogglePeople={peoplePanel.toggle}
-                    chatFooter={<ChatFooter tiles={stageTiles} media={media} />}
+                    chatFooter={
+                        isAway ? null : (
+                            <ChatFooter tiles={stageTiles} media={media} />
+                        )
+                    }
                     onDecorate={() => decorator.open()}
                     decorateAvailability={decorateAvailability}
                 />
@@ -311,10 +357,13 @@ function SpacePageContent({ space }: { space: SpaceDetails }) {
                 />
                 <LayoutPrimitive.Content style={layout.contentStyle}>
                     <GameCanvas ref={containerRef} />
-                    <GameControls
-                        handle={handle}
-                        topSlot={<OnboardingLauncher />}
-                    />
+                    <AwayLayer isAway={isAway} />
+                    {!isAway && (
+                        <GameControls
+                            handle={handle}
+                            topSlot={<OnboardingLauncher />}
+                        />
+                    )}
                     <RoomHeader
                         roomLabel={currentRoom.roomLabel}
                         state={currentRoom.state}
@@ -349,6 +398,7 @@ function SpacePageContent({ space }: { space: SpaceDetails }) {
                     />
                     <LockedDoorDialog {...lockedDoor} />
                     <ZoneLabel handle={handle} />
+                    <AmbientConversationLabel handle={handle} />
                     <DeskHoverCard
                         handle={handle}
                         spaceId={space.id}
@@ -363,22 +413,49 @@ function SpacePageContent({ space }: { space: SpaceDetails }) {
                         onOpenProfile={profileCard.open}
                         onCloseProfile={profileCard.close}
                     />
+                    <WebsiteHoverCard
+                        handle={handle}
+                        mapId={space.map.id}
+                        chipHost={chipHost}
+                        placed={mapRender.data?.placed ?? []}
+                        assets={mapRender.data?.assets ?? []}
+                        isOfficeView={isOfficeView}
+                        selfUserId={user.id}
+                        names={names}
+                        avatars={avatars}
+                        canCloseForViewers={peopleById.has(user.id)}
+                    />
                     <LayoutPrimitive.RightStack
                         isBelowStageToggle={layout.isStageToggleVisible}
                     >
-                        <ProfileCardSlot
-                            isOpen={profileCard.isOpen && !decorator.isOpen}
-                            spaceId={space.id}
-                            isMapLocked={mapLock.isLocked}
-                            decorateAvailability={decorateAvailability}
-                            isAtOwnDesk={isAtOwnDesk}
-                            onWalkToDesk={() => handle?.walkToOwnDesk()}
-                            onDecorate={(focus) => {
-                                profileCard.close();
-                                decorator.open(focus);
-                            }}
-                            onClose={profileCard.close}
-                        />
+                        <ListeningContext.Provider value={listening}>
+                            <RemoteStatusesContext.Provider value={statuses}>
+                                <ProfileCardSlot
+                                    isOpen={
+                                        profileCard.isOpen && !decorator.isOpen
+                                    }
+                                    spaceId={space.id}
+                                    isMapLocked={mapLock.isLocked}
+                                    decorateAvailability={decorateAvailability}
+                                    isAtOwnDesk={isAtOwnDesk}
+                                    onWalkToDesk={() => handle?.walkToOwnDesk()}
+                                    onDecorate={(focus) => {
+                                        profileCard.close();
+                                        decorator.open(focus);
+                                    }}
+                                    onClose={profileCard.close}
+                                />
+                                {selectedPerson && (
+                                    <PersonProfileCard
+                                        person={selectedPerson}
+                                        wave={personWave}
+                                        onClose={() =>
+                                            handle?.clearPersonSelection()
+                                        }
+                                    />
+                                )}
+                            </RemoteStatusesContext.Provider>
+                        </ListeningContext.Provider>
                         <RoomJoinRequests
                             requests={currentRoom.pendingRequests}
                             names={names}
@@ -428,23 +505,42 @@ function SpacePageContent({ space }: { space: SpaceDetails }) {
                         />
                     </RaisedHandsContext.Provider>
                     <LayoutPrimitive.TopControls
-                        visible={layout.isStageToggleVisible}
+                        visible={layout.isControlsVisible && !isAway}
+                        className="gap-2"
                     >
-                        <StageViewToggle
-                            view={stageView}
-                            onViewChange={changeStageView}
-                        />
+                        {/* The chip of an open website lands here, beside the switch. */}
+                        <div ref={setChipHost} className="contents" />
+                        {layout.isStageToggleVisible && (
+                            <StageViewToggle
+                                view={stageView}
+                                onViewChange={changeStageView}
+                            />
+                        )}
                     </LayoutPrimitive.TopControls>
                     <LayoutPrimitive.Controls
                         visible={layout.isControlsVisible}
                     >
-                        <MediaControlGroup
-                            {...media}
-                            handRaise={handRaiseInGrid(
-                                isGridView,
-                                media.handRaise
-                            )}
-                            isMeetingContext
+                        <AwayControlsSwitch
+                            isAway={isAway}
+                            away={
+                                <AwayBar
+                                    id={user.id}
+                                    name={user.name}
+                                    profilePictureUrl={user.profilePictureUrl}
+                                    customStatus={customStatus}
+                                    onReturn={returnToOffice}
+                                />
+                            }
+                            controls={
+                                <MediaControlGroup
+                                    {...media}
+                                    handRaise={handRaiseInGrid(
+                                        isGridView,
+                                        media.handRaise
+                                    )}
+                                    isMeetingContext
+                                />
+                            }
                         />
                     </LayoutPrimitive.Controls>
                 </LayoutPrimitive.Content>

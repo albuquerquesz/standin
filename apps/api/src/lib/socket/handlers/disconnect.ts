@@ -9,7 +9,9 @@ import { SpaceInterests } from "../realtime/SpaceInterests";
 import { AnnouncerSync } from "../realtime/AnnouncerSync";
 import { buildAnnouncersSender } from "../utils/buildAnnouncersSender";
 import { RaisedHandSync } from "../realtime/RaisedHandSync";
+import { StatusExpiry } from "../realtime/StatusExpiry";
 import { buildRaisedHandsSender } from "../utils/buildRaisedHandsSender";
+import { ListeningSync } from "../music/listening/ListeningSync";
 import { MediaRuntime } from "@/lib/media/MediaRuntime";
 
 export function registerDisconnect(socket: Socket) {
@@ -20,6 +22,7 @@ export function registerDisconnect(socket: Socket) {
         // The lock itself is not released here, its expiry covers short
         // reconnects. Only the session to socket mapping is dropped.
         EditorSessions.deleteBySocket(socket.id);
+        StatusExpiry.cancel(socket.id);
 
         const { spaceId, userId } = socket.data;
         if (!spaceId) {
@@ -35,6 +38,12 @@ export function registerDisconnect(socket: Socket) {
         // told, even though the presence is already gone.
         AnnouncerSync.forget(spaceId, socket.id, buildAnnouncersSender(socket.nsp));
         RaisedHandSync.forget(spaceId, socket.id, buildRaisedHandsSender(socket.nsp));
+
+        // Another tab of the person may still be inside, and then they keep
+        // what they play.
+        if (PresenceStore.findSocketIdsOfUser(spaceId, userId).length === 0) {
+            ListeningSync.clearUser(spaceId, userId);
+        }
 
         const room = buildSpaceRoom(spaceId);
         socket.to(room).emit(SpaceEvents.SPACE_PEER_LEFT, {

@@ -26,6 +26,10 @@ export const RATE_LIMITS: Record<string, RateLimit> = {
     // The client throttles to two a second, so this only stops a modified one.
     // Keep in step with CONFETTI.RATE_LIMIT on the web.
     [SpaceEvents.SPACE_CONFETTI]: { perSecond: 3, burst: 6 },
+    // The client waits WAVE.SEND_COOLDOWN_MS between waves to the same person,
+    // so this only stops a modified one. The burst stays above what a person
+    // can honestly send to a few people at once.
+    [SpaceEvents.SPACE_WAVE]: { perSecond: 2, burst: 4 },
     [SpaceEvents.SPACE_NEARBY_MESSAGE]: { perSecond: 3, burst: 6 },
     [SpaceEvents.SPACE_NEARBY_TYPING]: { perSecond: 4, burst: 8 },
     [SpaceEvents.SPACE_SET_ANNOUNCING]: { perSecond: 2, burst: 6 },
@@ -34,6 +38,11 @@ export const RATE_LIMITS: Record<string, RateLimit> = {
         burst: 6,
     },
     [SpaceEvents.SPACE_SET_HAND_RAISED]: { perSecond: 2, burst: 6 },
+    // The client sends a status when the person changes it or goes idle.
+    [SpaceEvents.SPACE_SET_STATUS]: { perSecond: 2, burst: 6 },
+    // Opening and closing an object, and closing it for the others.
+    [SpaceEvents.SPACE_SET_ACTIVE_OBJECT]: { perSecond: 2, burst: 6 },
+    [SpaceEvents.SPACE_CLOSE_OBJECT_FOR_VIEWERS]: { perSecond: 1, burst: 3 },
     [ChatEvents.TYPING]: { perSecond: 4, burst: 8 },
     // Negotiating media is a handful of requests per connection. The room for
     // a reconnect is the burst.

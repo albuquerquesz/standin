@@ -1,5 +1,11 @@
 import type { Server, Socket } from "socket.io";
-import { RoomEvents, SpaceEvents, SpaceJoinSchema } from "@standin/contracts";
+import {
+    AVAILABILITIES,
+    RoomEvents,
+    SpaceEvents,
+    SpaceJoinSchema,
+} from "@standin/contracts";
+import type { SpaceActiveObject } from "@standin/contracts";
 import { SpaceGuestService } from "@standin/core";
 import { countQueries } from "@standin/database";
 import { buildSpaceRoom } from "../utils/buildSpaceRoom";
@@ -19,7 +25,9 @@ import { SpaceInterests } from "../realtime/SpaceInterests";
 import { AnnouncerSync } from "../realtime/AnnouncerSync";
 import { buildAnnouncersSender } from "../utils/buildAnnouncersSender";
 import { RaisedHandSync } from "../realtime/RaisedHandSync";
+import { StatusExpiry } from "../realtime/StatusExpiry";
 import { buildRaisedHandsSender } from "../utils/buildRaisedHandsSender";
+import { ListeningSync } from "../music/listening/ListeningSync";
 import { MediaRuntime } from "@/lib/media/MediaRuntime";
 import type { PresenceEntry } from "../presence/PresenceStore";
 
@@ -41,9 +49,12 @@ const resolveSelfEntry = async (
         muted: true,
         headphones: false,
         focus: false,
+        availability: AVAILABILITIES.ACTIVE,
+        customStatus: null,
         announcingSince: null,
         sharingVideoWithAnnouncerSince: null,
         handRaisedSince: null,
+        activeInteractionObjectId: null,
         ...profile,
     };
 };
@@ -102,6 +113,8 @@ const toPeerPayload = ({
     muted,
     headphones,
     focus,
+    availability,
+    customStatus,
 }: PresenceEntry) => ({
     socketId,
     userId,
@@ -111,7 +124,19 @@ const toPeerPayload = ({
     muted,
     headphones,
     focus,
+    availability,
+    customStatus,
 });
+
+// The object each person inside has open, so a person who joins sees who is
+// looking at what without waiting for the next change.
+const listActiveObjects = (spaceId: string): SpaceActiveObject[] =>
+    PresenceStore.listActiveObjects(spaceId).flatMap(
+        ({ socketId, userId, activeInteractionObjectId }) =>
+            activeInteractionObjectId === null
+                ? []
+                : [{ socketId, userId, objectId: activeInteractionObjectId }]
+    );
 
 const leavePreviousSpace = async (
     io: Server,
@@ -121,6 +146,7 @@ const leavePreviousSpace = async (
 ) => {
     const previousRoom = buildSpaceRoom(previousSpaceId);
     PresenceStore.remove(previousSpaceId, socket.id);
+    StatusExpiry.cancel(socket.id);
     SpaceInterests.remove(previousSpaceId, socket.id);
     MediaRuntime.leave(previousSpaceId, socket.id);
     AnnouncerSync.forget(
@@ -133,6 +159,11 @@ const leavePreviousSpace = async (
         socket.id,
         buildRaisedHandsSender(io)
     );
+    if (
+        PresenceStore.findSocketIdsOfUser(previousSpaceId, userId).length === 0
+    ) {
+        ListeningSync.clearUser(previousSpaceId, userId);
+    }
     socket.to(previousRoom).emit(SpaceEvents.SPACE_PEER_LEFT, {
         socketId: socket.id,
         userId,
@@ -212,6 +243,7 @@ export function registerJoinSpace(io: Server, socket: Socket) {
                 // once inside closes that gap.
                 if (!(await stillHasAccess(userId, spaceId, access))) {
                     PresenceStore.remove(spaceId, socket.id);
+                    StatusExpiry.cancel(socket.id);
                     SpaceInterests.remove(spaceId, socket.id);
                     MediaRuntime.leave(spaceId, socket.id);
                     AnnouncerSync.forget(
@@ -233,6 +265,8 @@ export function registerJoinSpace(io: Server, socket: Socket) {
                 socket.emit(SpaceEvents.SPACE_JOINED, {
                     settings,
                     peers: peers.map(toPeerPayload),
+                    listening: ListeningSync.snapshot(spaceId),
+                    activeObjects: listActiveObjects(spaceId),
                 });
                 socket.to(room).emit(SpaceEvents.SPACE_PEER_JOINED, {
                     socketId: socket.id,
@@ -243,6 +277,8 @@ export function registerJoinSpace(io: Server, socket: Socket) {
                     muted: self.muted,
                     headphones: self.headphones,
                     focus: self.focus,
+                    availability: self.availability,
+                    customStatus: self.customStatus,
                 });
                 socket.emit(RoomEvents.ROOM_STATES, {
                     rooms: RoomStates.listNotOpen(spaceId),

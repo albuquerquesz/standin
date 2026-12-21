@@ -2,6 +2,7 @@ import { Router } from "express";
 import { RequiresAuth } from "@/middlewares/requiresAuth";
 import { RequiresOrgMember } from "@/middlewares/requiresOrgMember";
 import { RequiresCreationAllowed } from "@/middlewares/requiresCreationAllowed";
+import { RequiresOrgOwner } from "@/middlewares/requiresOrgOwner";
 import { RequiresPermission } from "@/middlewares/requiresPermission";
 import { OrganizationController } from "./controllers";
 import { spacesRouter } from "../spaces/routes";
@@ -12,6 +13,7 @@ import { RequiresInviteManager } from "@/middlewares/requiresInviteManager";
 import { libraryRouter } from "../library/routes";
 import { RequiresLibraryOwner } from "../library/middleware/requiresLibraryOwner";
 import { organizationSoundboardRouter } from "../soundboard/routes";
+import { organizationSpotifyRouter } from "../integrations/providers/spotify/routes";
 
 const router = Router();
 
@@ -34,6 +36,21 @@ router.get(
     "/:organizationId/member-entries",
     RequiresInviteManager,
     OrganizationController.members.entries
+);
+
+// Only the owner removes someone, and the instance admin has no say inside an
+// organization it is not a member of. The service checks it again.
+router.delete(
+    "/:organizationId/members/:userId",
+    RequiresOrgMember,
+    RequiresOrgOwner,
+    OrganizationController.members.remove
+);
+
+router.post(
+    "/:organizationId/leave",
+    RequiresOrgMember,
+    OrganizationController.members.leave
 );
 
 router.put(
@@ -72,6 +89,13 @@ router.use(
     "/:organizationId/soundboard",
     RequiresOrgMember,
     organizationSoundboardRouter
+);
+
+// The Spotify app of the organization (owner) and the account of each member.
+router.use(
+    "/:organizationId/spotify",
+    RequiresOrgMember,
+    organizationSpotifyRouter
 );
 
 router.use(

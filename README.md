@@ -62,6 +62,7 @@ Longer guides live in [`docs/`](docs). Each one is for the people who use or mai
 | [Avatar](docs/avatar.md)                        | How people build their avatar and how admins manage the parts library      |
 | [Profile picture](docs/profile-picture.md)      | The photo shown in lists, chat and the name tag                            |
 | [Sign in with GitHub](docs/github-login.md)     | Turning on the optional GitHub login for an instance                       |
+| [Spotify](docs/spotify.md)                      | Connecting the Spotify app of an organization and its 5 people limit       |
 | [Onboarding](docs/onboarding.md)                | The first steps checklist, how each task completes and where it is stored  |
 | [Real-time and media](docs/realtime.md)         | Presence, proximity voice, camera and screen sharing, and chat             |
 | [Data model](docs/data-model.md)                | Who owns what, how a map is stored, and the entities                       |
@@ -185,6 +186,11 @@ The seed is idempotent by key and never deletes anything.
 pnpm dev
 ```
 
+To try the Spotify connection locally the app has to run on `127.0.0.1` instead
+of `localhost`, because Spotify does not accept `localhost`. Use
+`pnpm dev:loopback` for that, it needs no change in the `.env`. See the
+[Spotify guide](docs/spotify.md#trying-it-on-your-machine).
+
 ## Sign in with GitHub
 
 Optional and off by default. Create a GitHub App for the instance, set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `GITHUB_CALLBACK_URL` in `.env`, and restart the API. The steps are in the [GitHub login guide](docs/github-login.md).
@@ -195,6 +201,7 @@ Optional and off by default. Create a GitHub App for the instance, set `GITHUB_C
 
 ```bash
 pnpm dev              # Run all apps in watch mode (Turborepo)
+pnpm dev:loopback     # The same on 127.0.0.1, to connect Spotify (docs/spotify.md)
 pnpm build            # Build all packages and apps
 pnpm lint             # Lint all code
 pnpm check-types      # TypeScript type checking
@@ -225,7 +232,7 @@ Standin is meant to be self-hosted: a server and a PostgreSQL database are the o
 
 ## License and responsibility
 
-Standin is open source under the [GNU AGPL-3.0](LICENSE). Anyone can run, study, modify and redistribute it, and anyone who offers a modified version as a service over a network must publish their changes under the same license. The `ee/` directory is the exception: it is source-visible but proprietary, see [ee/LICENSE](ee/LICENSE). To use it commercially, or to use Standin without the AGPL obligations, contact the maintainer for a commercial license. The first-party media in the `content/` directory, the example folder `examples/authoring/` and the footstep sounds in `apps/web/public/sounds/footsteps/` are not covered by the AGPL: they are licensed under CC BY 4.0 ([content](content/LICENSE), [examples](examples/authoring/LICENSE), [footsteps](apps/web/public/sounds/footsteps/LICENSE)), free to use, including on a self-hosted instance, with credit.
+Standin is open source under the [MIT license](LICENSE). Anyone can use, study, modify, redistribute and sell it, including in a hosted service, as long as the copyright notice and the license text stay with it. The first-party media in the `content/` directory, the example folder `examples/authoring/`, the footstep sounds in `apps/web/public/sounds/footsteps/` and the system sounds in `apps/web/public/sounds/system/` are not code: they are licensed under CC BY 4.0 ([content](content/LICENSE), [examples](examples/authoring/LICENSE), [footsteps](apps/web/public/sounds/footsteps/LICENSE), [system sounds](apps/web/public/sounds/system/LICENSE)), free to use, including on a self-hosted instance, with credit.
 
 Whoever runs an instance is the **operator** of that instance and is solely responsible for it: the content its users upload, the terms they accept, the personal data it stores and compliance with the laws that apply where it is hosted. The authors only publish the code, provide it "as is", and have no control over, access to or liability for any third-party instance or what is hosted on it. This repository ships no assets from users and does not accept third-party media in pull requests (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 

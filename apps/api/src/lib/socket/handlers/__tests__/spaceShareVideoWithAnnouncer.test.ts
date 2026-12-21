@@ -26,9 +26,12 @@ const presence = (socketId: string) => ({
     muted: false,
     headphones: false,
     focus: false,
+    availability: "active" as const,
+    customStatus: null,
     announcingSince: null,
     sharingVideoWithAnnouncerSince: null,
     handRaisedSince: null,
+    activeInteractionObjectId: null,
 });
 
 const stand = (socketId: string, x: number) => {

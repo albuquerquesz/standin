@@ -108,6 +108,7 @@ describe("SpaceChannel", () => {
 
         channel.sendEmote({ emoji: "👍", count: 1 });
         channel.sendConfetti();
+        channel.sendWave("u2");
         channel.sendNearbyMessage({ text: "oi" });
         channel.sendNearbyTyping({ isTyping: true });
         channel.sendChatTyping({ conversationId: "c1", isTyping: false });
@@ -115,9 +116,24 @@ describe("SpaceChannel", () => {
         expect(emit.mock.calls.map(([event]) => event)).toEqual([
             "space:emote",
             "space:confetti",
+            "space:wave",
             "space:nearby-message",
             "space:nearby-typing",
             "chat:typing",
         ]);
+    });
+
+    it("sends a position whose only change is a teleport", () => {
+        const { channel, emit, volatileEmit, advance } = build();
+        channel.sendPosition(position);
+        advance(200);
+
+        channel.sendPosition({ ...position, teleportCount: 1 });
+
+        expect(emit).toHaveBeenCalledTimes(1);
+        expect(volatileEmit).toHaveBeenCalledWith("space:position", {
+            ...position,
+            teleportCount: 1,
+        });
     });
 });

@@ -37,6 +37,11 @@ export const GameErrorMessages = {
             invalid: "The dancing state must be true or false.",
         },
     },
+    wave: {
+        targetUserId: {
+            invalid: "The person to wave to is invalid.",
+        },
+    },
     emote: {
         emoji: {
             invalid: "The emote must be a single emoji.",
@@ -66,6 +71,30 @@ export const GameErrorMessages = {
     handRaise: {
         raised: {
             invalid: "The raised hand state must be true or false.",
+        },
+    },
+    status: {
+        availability: {
+            invalid: "The availability must be active or away.",
+        },
+        text: {
+            invalid: "The status text must have 1 to 80 characters.",
+        },
+        emoji: {
+            invalid: "The status emoji must be a single emoji.",
+        },
+        expiresAt: {
+            invalid: "The status must end in the future, within a day.",
+        },
+    },
+    activeObject: {
+        objectId: {
+            invalid: "The object must be an id or null.",
+        },
+    },
+    closeObject: {
+        objectId: {
+            invalid: "The object to close must be an id.",
         },
     },
 } as const;

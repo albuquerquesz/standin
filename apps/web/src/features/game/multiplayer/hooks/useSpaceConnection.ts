@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type SpaceSettings, type Space, type User } from "@standin/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import type Phaser from "phaser";
@@ -6,8 +6,14 @@ import { connectionReporter, socket } from "../socket";
 import { useSocketEvent } from "./useSocketEvent";
 import { DEFAULT_SPACE_SETTINGS, JOIN_TIMEOUT_MS } from "../consts/connection";
 import { getSoundCatalog } from "@/features/sounds/lib/soundCatalog";
+import { useAmbientSettingsPreference } from "@/features/ambient/hooks/useAmbientSettingsPreference";
 import { getMapScene } from "@/features/game/utils/map";
+import { listAwayUserIds } from "@/features/users/utils/listAwayUserIds";
 import { EmoteSender } from "@/features/game/lib/EmoteSender";
+import { WAVE } from "@/features/emotes/consts/wave";
+import { WaveActivity } from "@/features/emotes/lib/WaveActivity";
+import { WaveGate } from "@/features/emotes/lib/WaveGate";
+import { playWaveSound } from "@/features/emotes/lib/playWaveSound";
 import { ConfettiThrottle } from "@/features/game/lib/ConfettiThrottle";
 import { SpaceChannel, type SpaceChannelTransport } from "../lib/SpaceChannel";
 import { SCENE_EVENTS } from "@/features/game/consts/scene-keys";
@@ -35,6 +41,10 @@ import type { RemotePrivacy } from "../types/sfuHooks";
 import { useSpeakingUsers } from "./useSpeakingUsers";
 import { useAnnouncing } from "@/features/spaces/announcing/hooks/useAnnouncing";
 import { useHandRaise } from "@/features/spaces/hand-raise/hooks/useHandRaise";
+import { useListening } from "@/features/spaces/music/listening/hooks/useListening";
+import { useRemoteStatuses } from "@/features/users/hooks/useRemoteStatuses";
+import { reportLocalSpeech } from "@/features/users/lib/availabilityStore";
+import { useStatusSync } from "@/features/users/hooks/useStatusSync";
 import { useSpaceSoundboard } from "@/features/soundboard/hooks/useSpaceSoundboard";
 import { SPACE_SETTINGS_QUERY_KEY } from "@/features/spaces/settings/consts/queryKeys";
 import { STAGE_MAX_NEARBY_PEERS } from "../consts/video";
@@ -69,7 +79,8 @@ export function useSpaceConnection({
         DEFAULT_SPACE_SETTINGS
     );
 
-    const { proximityPreset } = settings;
+    const { proximityPreset, ambientRange } = settings;
+    const ambientSettings = useAmbientSettingsPreference();
 
     const {
         stream: localStream,
@@ -79,7 +90,7 @@ export function useSpaceConnection({
         stopClip,
         stopAllClips,
     } = useLocalAudioStream();
-    
+
     const screenShare = useLocalScreenShare();
     // Users currently close enough to receive the local video, nearest first. Drives the stage (everyone nearby is
     // shown there, with an avatar until they turn a camera on) and whether
@@ -198,20 +209,40 @@ export function useSpaceConnection({
     const isMicEnabled = useMicEnabled();
     const isHeadphonesOn = usePrivacyMode("headphones");
     const isFocusModeOn = usePrivacyMode("focus");
-    
+
     const soundboard = useSpaceSoundboard({
         player: { playClip, stopClip, stopAllClips },
         micError: localAudioError,
         hasMicStream: localStream !== null,
         isHeadphonesOn,
     });
-    
+
     const announcing = useAnnouncing({
         isMicEnabled,
         // The stream is released when the camera is turned off.
         isCameraEnabled: localCameraStream !== null,
     });
     const handRaise = useHandRaise();
+    const listening = useListening();
+
+    // The status of the local person goes to the server, and what the others
+    // say about themselves comes back. Whoever has headphones on is busy.
+    useStatusSync();
+    const headphonesUserIds = useMemo(
+        () =>
+            [...remotePrivacy]
+                .filter(([, privacy]) => privacy.headphones)
+                .map(([remoteUserId]) => remoteUserId),
+        [remotePrivacy]
+    );
+    const statuses = useRemoteStatuses(headphonesUserIds);
+
+    // Whoever is away stays standing where they were, with the moon on the tag.
+    useEffect(() => {
+        (game ? getMapScene(game) : null)?.setAwayUserIds(
+            listAwayUserIds(statuses)
+        );
+    }, [game, statuses]);
 
     const sfu = useSfuMedia({
         userId,
@@ -220,8 +251,7 @@ export function useSpaceConnection({
         localAudioTrack: localStream?.getAudioTracks()[0] ?? null,
         localCameraTrack: localCameraStream?.getVideoTracks()[0] ?? null,
         localScreenTrack: screenShare.stream?.getVideoTracks()[0] ?? null,
-        localScreenAudioTrack:
-            screenShare.stream?.getAudioTracks()[0] ?? null,
+        localScreenAudioTrack: screenShare.stream?.getAudioTracks()[0] ?? null,
         isMicEnabled,
         isHeadphonesOn,
         isFocusModeOn,
@@ -229,7 +259,7 @@ export function useSpaceConnection({
         setRemoteMicMuted,
         setRemotePrivacy,
     });
-    
+
     const { beginSession, endSession, rebuildSession, failures } = sfu;
 
     // Dev only failure harness, not present in production builds:
@@ -285,11 +315,17 @@ export function useSpaceConnection({
             onSpeakingChange: (isSpeaking) => {
                 localSpeakingRawRef.current = isSpeaking;
                 syncLocalSpeaking();
+                // Speaking is a sign of life for the idle detection.
+                reportLocalSpeech(isSpeaking);
             },
         });
         detector.start(localStream);
 
-        return () => detector.stop();
+        return () => {
+            detector.stop();
+            // A muted or lost microphone says nothing more, so the speech ends.
+            reportLocalSpeech(false);
+        };
     }, [localStream, syncLocalSpeaking]);
 
     useSocketEvent("space:settings-changed", ({ settings: changed }) => {
@@ -386,6 +422,22 @@ export function useSpaceConnection({
 
     useSocketEvent("space:confetti", ({ socketId }) => {
         (game ? getMapScene(game) : null)?.applyRemoteConfetti(socketId);
+    });
+
+    // One sound per sender in a window, however often their wave arrives.
+    const waveSoundGateRef = useRef(new WaveGate(WAVE.SOUND_WINDOW_MS));
+    // Who waved at whom, read by the card of a person.
+    const [waveActivity] = useState(() => new WaveActivity());
+    useSocketEvent("space:wave", ({ socketId }) => {
+        const senderId = (game ? getMapScene(game) : null)?.applyRemoteWave(
+            socketId
+        );
+        if (!senderId) return;
+        waveActivity.markReceived(senderId);
+        if (!waveSoundGateRef.current.allow(senderId, performance.now()))
+            return;
+
+        playWaveSound();
     });
 
     useSocketEvent("space:nearby-message", ({ socketId, text }) => {
@@ -503,6 +555,7 @@ export function useSpaceConnection({
             );
             scene?.setLocalSocketIdProvider(() => socket.id ?? "");
             scene?.setProximityPreset(proximityPreset);
+            scene?.setAmbient(ambientRange, ambientSettings);
             scene?.setVolumeUpdater((socketId, volume) =>
                 remoteAudioManager.setVolume(socketId, volume)
             );
@@ -558,7 +611,22 @@ export function useSpaceConnection({
         setProximityGate,
         syncLocalSpeaking,
         proximityPreset,
+        ambientRange,
+        ambientSettings,
     ]);
+
+    // The speaking people tell the map which conversations are overheard.
+    useEffect(() => {
+        if (!game) return;
+
+        const apply = () =>
+            getMapScene(game)?.setSpeakingUsers(speakingUserIds);
+        apply();
+        game.events.on(SCENE_EVENTS.MAP_READY, apply);
+        return () => {
+            game.events.off(SCENE_EVENTS.MAP_READY, apply);
+        };
+    }, [game, speakingUserIds]);
 
     useEffect(() => {
         // Joining on "connect" (rather than right after calling connect())
@@ -664,6 +732,25 @@ export function useSpaceConnection({
         []
     );
 
+    // A wave goes to one person who is near, with a short wave over the local
+    // avatar and a sound. Waving at the same person again soon is ignored.
+    const waveCooldownRef = useRef(new WaveGate(WAVE.SEND_COOLDOWN_MS));
+    const sendWave = useCallback(
+        (targetUserId: string) => {
+            const scene = game ? getMapScene(game) : null;
+            if (!scene?.isPersonNear(targetUserId)) return;
+            if (scene.isLocalDancing) return;
+            if (!waveCooldownRef.current.allow(targetUserId, performance.now()))
+                return;
+
+            channel.sendWave(targetUserId);
+            waveActivity.markSent(targetUserId, performance.now());
+            scene.playLocalWave();
+            playWaveSound();
+        },
+        [channel, game, waveActivity]
+    );
+
     // A nearby message goes to the server and is shown at once on the local
     // avatar and in the list, since the server never sends it back. The text was
     // already validated by the form that sent it.
@@ -691,6 +778,8 @@ export function useSpaceConnection({
         soundboard,
         announcing,
         handRaise,
+        listening,
+        statuses,
         video: {
             remoteVideos: sfu.remoteVideos,
             setActiveVideoIds: sfu.setActiveVideoIds,
@@ -710,6 +799,8 @@ export function useSpaceConnection({
         sendEmote,
         setDancing,
         sendConfetti,
+        sendWave,
+        waveActivity,
         sendNearbyMessage,
         sendNearbyTyping,
         isSendNearbyEnabled: settings.enableSendNearbyInMapView,

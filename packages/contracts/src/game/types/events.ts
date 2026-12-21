@@ -1,4 +1,10 @@
+import type {
+    ListeningEntry,
+    ListeningTrack,
+} from "../../spaces/music/types/listening";
 import type { RemotePlayer } from "./player";
+import type { CustomStatus } from "./status";
+import type { AnnounceableAvailability } from "../enums/availability";
 import type {
     RoomEntitlementsPayload,
     RoomJoinAnswerPayload,
@@ -17,13 +23,17 @@ import type {
 import type { MapServerEvents } from "../../maps/types/events";
 import type { MapJoinSchema, SpaceJoinSchema } from "../schemas/space";
 import type {
+    SpaceCloseObjectForViewersSchema,
     SpaceConfettiSchema,
     SpaceEmoteSchema,
     SpaceNearbyMessageSchema,
     SpaceNearbyTypingSchema,
     SpacePositionSchema,
+    SpaceSetActiveObjectSchema,
     SpaceSetAnnouncingSchema,
     SpaceSetHandRaisedSchema,
+    SpaceSetStatusSchema,
+    SpaceWaveSchema,
     SpaceShareVideoWithAnnouncerSchema,
 } from "../schemas/realtime";
 import type { EnteredTuple, PositionTuple } from "../position-codec";
@@ -73,6 +83,7 @@ import type {
     MediaStateChangedPayload,
 } from "../../media/types";
 import type { OrganizationMembersChangedPayload } from "../../organizations/types/members-changed";
+import type { OrganizationMemberRemovedPayload } from "../../organizations/types/member-removed";
 import type { SpaceSettings } from "../../spaces/types/space-settings";
 import type {
     SpaceGuestRemovedPayload,
@@ -108,6 +119,7 @@ export const SpaceEvents = {
     SPACE_POSITIONS: "space:positions",
     SPACE_EMOTE: "space:emote",
     SPACE_CONFETTI: "space:confetti",
+    SPACE_WAVE: "space:wave",
     SPACE_NEARBY_MESSAGE: "space:nearby-message",
     SPACE_NEARBY_TYPING: "space:nearby-typing",
     SPACE_SET_ANNOUNCING: "space:set-announcing",
@@ -115,10 +127,18 @@ export const SpaceEvents = {
     SPACE_SHARE_VIDEO_WITH_ANNOUNCER: "space:share-video-with-announcer",
     SPACE_SET_HAND_RAISED: "space:set-hand-raised",
     SPACE_RAISED_HANDS: "space:raised-hands",
+    SPACE_SET_STATUS: "space:set-status",
+    SPACE_STATUS: "space:status",
+    SPACE_SET_ACTIVE_OBJECT: "space:set-active-object",
+    SPACE_ACTIVE_OBJECT: "space:active-object",
+    SPACE_CLOSE_OBJECT_FOR_VIEWERS: "space:close-object-for-viewers",
+    SPACE_OBJECT_CLOSED: "space:object-closed",
+    SPACE_MUSIC_LISTENING: "space:music-listening",
 } as const;
 
 export const OrganizationEvents = {
     MEMBERS_CHANGED: "organization:members-changed",
+    MEMBER_REMOVED: "organization:member-removed",
 } as const;
 
 export const EditorEvents = {
@@ -137,6 +157,7 @@ export type MapJoinPayload = z.infer<typeof MapJoinSchema>;
 export type SpacePositionInput = z.infer<typeof SpacePositionSchema>;
 export type SpaceEmoteInput = z.infer<typeof SpaceEmoteSchema>;
 export type SpaceConfettiInput = z.infer<typeof SpaceConfettiSchema>;
+export type SpaceWaveInput = z.infer<typeof SpaceWaveSchema>;
 export type SpaceNearbyMessageInput = z.infer<typeof SpaceNearbyMessageSchema>;
 export type SpaceNearbyTypingInput = z.infer<typeof SpaceNearbyTypingSchema>;
 export type SpaceSetAnnouncingInput = z.infer<typeof SpaceSetAnnouncingSchema>;
@@ -144,6 +165,13 @@ export type SpaceShareVideoWithAnnouncerInput = z.infer<
     typeof SpaceShareVideoWithAnnouncerSchema
 >;
 export type SpaceSetHandRaisedInput = z.infer<typeof SpaceSetHandRaisedSchema>;
+export type SpaceSetStatusInput = z.infer<typeof SpaceSetStatusSchema>;
+export type SpaceSetActiveObjectInput = z.infer<
+    typeof SpaceSetActiveObjectSchema
+>;
+export type SpaceCloseObjectForViewersInput = z.infer<
+    typeof SpaceCloseObjectForViewersSchema
+>;
 
 // One person who is announcing within earshot of the receiver.
 export type SpaceAnnouncer = {
@@ -185,6 +213,48 @@ export type SpaceRaisedHandsPayload = {
 export type SpaceSetHandRaisedAck =
     { ok: true; raisedSince: number | null } | { ok: false; code: string };
 
+// A person changed their status, or their custom status ended. Sent to the
+// whole space. Busy is not part of it: it comes with the privacy modes.
+export type SpaceStatusPayload = {
+    socketId: string;
+    userId: string;
+    availability: AnnounceableAvailability;
+    customStatus: CustomStatus | null;
+};
+
+export type SpaceSetStatusAck =
+    { ok: true; status: SpaceSetStatusInput } | { ok: false; code: string };
+
+// The object a person has open, such as an embedded website. Not tied to
+// sitting or to any one kind of object, so other objects can use it later.
+export type SpaceActiveObject = {
+    socketId: string;
+    userId: string;
+    objectId: string;
+};
+
+// A person opened an object or closed the one they had. A null object means
+// they have none open now. Sent to the whole space, since the people looking at
+// an object are not necessarily near it.
+export type SpaceActiveObjectPayload = {
+    socketId: string;
+    userId: string;
+    objectId: string | null;
+};
+
+export type SpaceSetActiveObjectAck =
+    { ok: true; objectId: string | null } | { ok: false; code: string };
+
+// Someone who was looking at the object closed it for everyone looking.
+// Nothing is deleted: the object stays and anyone can open it again.
+export type SpaceObjectClosedPayload = {
+    objectId: string;
+    closedByUserId: string;
+};
+
+export type SpaceCloseObjectForViewersAck =
+    { ok: true } | { ok: false; code: string };
+
 // What changed around one person since the last tick, and nothing else. `entered`
 // carries the full state of someone who came into their interest area, `moved`
 // the people already known who changed, and `left` the ones who went out of it
@@ -200,6 +270,8 @@ export type SpacePositionsPayload = {
 // client wrote.
 export type SpaceEmoteOutput = SpaceEmoteInput & { socketId: string };
 export type SpaceConfettiOutput = SpaceConfettiInput & { socketId: string };
+// A wave names no target: it only reaches the person it was meant for.
+export type SpaceWaveOutput = { socketId: string };
 export type SpaceNearbyMessageOutput = SpaceNearbyMessageInput & {
     socketId: string;
 };
@@ -210,6 +282,17 @@ export type SpaceNearbyTypingOutput = SpaceNearbyTypingInput & {
 export type SpaceJoinedPayload = {
     peers: RemotePlayer[];
     settings: SpaceSettings;
+    // What the people online are playing, so a person who joins later sees it
+    // without waiting for the next change.
+    listening: ListeningEntry[];
+    // The object each person inside has open, for the ones who have one.
+    activeObjects: SpaceActiveObject[];
+};
+
+// A person started, changed or stopped playing. A null track clears the widget.
+export type SpaceMusicListeningPayload = {
+    userId: string;
+    track: ListeningTrack | null;
 };
 
 export type SpaceSettingsChangedPayload = {
@@ -245,12 +328,25 @@ export type ClientToServerEvents = {
     "space:position": (payload: SpacePositionInput) => void;
     "space:emote": (payload: SpaceEmoteInput) => void;
     "space:confetti": (payload: SpaceConfettiInput) => void;
+    "space:wave": (payload: SpaceWaveInput) => void;
     "space:nearby-message": (payload: SpaceNearbyMessageInput) => void;
     "space:nearby-typing": (payload: SpaceNearbyTypingInput) => void;
     "chat:typing": (payload: ChatTypingInput) => void;
     "space:set-hand-raised": (
         payload: SpaceSetHandRaisedInput,
         ack: (response: SpaceSetHandRaisedAck) => void
+    ) => void;
+    "space:set-status": (
+        payload: SpaceSetStatusInput,
+        ack: (response: SpaceSetStatusAck) => void
+    ) => void;
+    "space:set-active-object": (
+        payload: SpaceSetActiveObjectInput,
+        ack: (response: SpaceSetActiveObjectAck) => void
+    ) => void;
+    "space:close-object-for-viewers": (
+        payload: SpaceCloseObjectForViewersInput,
+        ack: (response: SpaceCloseObjectForViewersAck) => void
     ) => void;
     "space:set-announcing": (
         payload: SpaceSetAnnouncingInput,
@@ -374,16 +470,26 @@ export type ServerToClientEvents = {
     "organization:members-changed": (
         payload: OrganizationMembersChangedPayload
     ) => void;
+    // This person was removed from an organization or left it. Only they
+    // hear it, on every tab and device.
+    "organization:member-removed": (
+        payload: OrganizationMemberRemovedPayload
+    ) => void;
     // The guest lost the access (kicked, expired or guest access turned off).
     "space:guest-removed": (payload: SpaceGuestRemovedPayload) => void;
     // The positions that changed around this person, once per tick.
     "space:positions": (payload: SpacePositionsPayload) => void;
     "space:emote": (payload: SpaceEmoteOutput) => void;
     "space:confetti": (payload: SpaceConfettiOutput) => void;
+    "space:wave": (payload: SpaceWaveOutput) => void;
     "space:nearby-message": (payload: SpaceNearbyMessageOutput) => void;
     "space:nearby-typing": (payload: SpaceNearbyTypingOutput) => void;
     "space:announcers": (payload: SpaceAnnouncersPayload) => void;
     "space:raised-hands": (payload: SpaceRaisedHandsPayload) => void;
+    "space:status": (payload: SpaceStatusPayload) => void;
+    "space:active-object": (payload: SpaceActiveObjectPayload) => void;
+    "space:object-closed": (payload: SpaceObjectClosedPayload) => void;
+    "space:music-listening": (payload: SpaceMusicListeningPayload) => void;
     "room:state": (payload: RoomStatePayload) => void;
     "room:states": (payload: RoomStatesPayload) => void;
     "room:join-requested": (payload: RoomJoinRequestedPayload) => void;

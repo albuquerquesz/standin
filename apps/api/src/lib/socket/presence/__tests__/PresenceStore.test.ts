@@ -10,9 +10,12 @@ const entry = (socketId: string, userId: string): PresenceEntry => ({
     muted: true,
     headphones: false,
     focus: false,
+    availability: "active" as const,
+    customStatus: null,
     announcingSince: null,
     sharingVideoWithAnnouncerSince: null,
     handRaisedSince: null,
+    activeInteractionObjectId: null,
 });
 
 describe("PresenceStore", () => {
@@ -82,6 +85,92 @@ describe("PresenceStore", () => {
         );
     });
 
+    it("starts active with no custom status", () => {
+        PresenceStore.add("space-1", entry("s1", "u1"));
+
+        expect(PresenceStore.get("space-1", "s1")).toMatchObject({
+            availability: "active" as const,
+            customStatus: null,
+        });
+    });
+
+    it("sets the status and tells whether it changed", () => {
+        PresenceStore.add("space-1", entry("s1", "u1"));
+        const status = {
+            availability: "away" as const,
+            customStatus: { text: "Lunch", emoji: "🍕", expiresAt: 5000 },
+        };
+
+        expect(PresenceStore.setStatus("space-1", "s1", status)).toBe(true);
+        expect(PresenceStore.get("space-1", "s1")).toMatchObject(status);
+        // The same status again, as a new object, is not a change.
+        expect(
+            PresenceStore.setStatus("space-1", "s1", {
+                ...status,
+                customStatus: { ...status.customStatus },
+            })
+        ).toBe(false);
+        expect(PresenceStore.setStatus("space-1", "nobody", status)).toBe(
+            false
+        );
+    });
+
+    it("clears the status", () => {
+        PresenceStore.add("space-1", entry("s1", "u1"));
+        PresenceStore.setStatus("space-1", "s1", {
+            availability: "away",
+            customStatus: { text: "Lunch", emoji: "🍕", expiresAt: null },
+        });
+
+        expect(
+            PresenceStore.setStatus("space-1", "s1", {
+                availability: "active" as const,
+                customStatus: null,
+            })
+        ).toBe(true);
+        expect(PresenceStore.get("space-1", "s1")).toMatchObject({
+            availability: "active" as const,
+            customStatus: null,
+        });
+    });
+
+    it("expires only the custom status that ends at that time", () => {
+        PresenceStore.add("space-1", entry("s1", "u1"));
+        PresenceStore.setStatus("space-1", "s1", {
+            availability: "away",
+            customStatus: { text: "Lunch", emoji: "🍕", expiresAt: 5000 },
+        });
+
+        // A timer of a status the person replaced does nothing.
+        expect(PresenceStore.expireCustomStatus("space-1", "s1", 4000)).toBe(
+            undefined
+        );
+        expect(PresenceStore.get("space-1", "s1")?.customStatus).not.toBeNull();
+
+        const expired = PresenceStore.expireCustomStatus("space-1", "s1", 5000);
+
+        expect(expired).toMatchObject({ availability: "away" });
+        expect(PresenceStore.get("space-1", "s1")?.customStatus).toBeNull();
+        expect(PresenceStore.expireCustomStatus("space-1", "s1", 5000)).toBe(
+            undefined
+        );
+        expect(
+            PresenceStore.expireCustomStatus("space-1", "nobody", 5000)
+        ).toBe(undefined);
+    });
+
+    it("forgets the status with the person who leaves", () => {
+        PresenceStore.add("space-1", entry("s1", "u1"));
+        PresenceStore.setStatus("space-1", "s1", {
+            availability: "away",
+            customStatus: null,
+        });
+        PresenceStore.remove("space-1", "s1");
+        PresenceStore.add("space-1", entry("s1", "u1"));
+
+        expect(PresenceStore.get("space-1", "s1")?.availability).toBe("active");
+    });
+
     it("keeps the first start of an announcement and lists the oldest first", () => {
         PresenceStore.add("space-1", entry("s1", "u1"));
         PresenceStore.add("space-1", entry("s2", "u2"));
@@ -129,5 +218,54 @@ describe("PresenceStore", () => {
         expect(PresenceStore.setHandRaised("space-1", "s1", null)).toBe(false);
         expect(PresenceStore.setHandRaised("space-1", "nobody", 1)).toBe(false);
         expect(PresenceStore.listRaisedHands("space-1")).toEqual([]);
+    });
+
+    it("opens and closes an object for one socket", () => {
+        PresenceStore.add("space-1", entry("s1", "u1"));
+
+        expect(PresenceStore.setActiveObject("space-1", "s1", "obj")).toBe(
+            true
+        );
+        expect(PresenceStore.setActiveObject("space-1", "s1", "obj")).toBe(
+            false
+        );
+        expect(
+            PresenceStore.get("space-1", "s1")?.activeInteractionObjectId
+        ).toBe("obj");
+
+        expect(PresenceStore.setActiveObject("space-1", "s1", null)).toBe(true);
+        expect(PresenceStore.setActiveObject("space-1", "nobody", "obj")).toBe(
+            false
+        );
+        expect(PresenceStore.listActiveObjects("space-1")).toEqual([]);
+    });
+
+    it("lists who has an object open and clears one object for its viewers", () => {
+        PresenceStore.add("space-1", entry("s1", "u1"));
+        PresenceStore.add("space-1", entry("s2", "u2"));
+        PresenceStore.add("space-1", entry("s3", "u3"));
+        PresenceStore.setActiveObject("space-1", "s1", "a");
+        PresenceStore.setActiveObject("space-1", "s2", "a");
+        PresenceStore.setActiveObject("space-1", "s3", "b");
+
+        expect(
+            PresenceStore.listActiveObjects("space-1").map((e) => e.socketId)
+        ).toEqual(["s1", "s2", "s3"]);
+
+        const cleared = PresenceStore.clearActiveObject("space-1", "a");
+
+        expect(cleared.map((e) => e.socketId)).toEqual(["s1", "s2"]);
+        expect(
+            PresenceStore.listActiveObjects("space-1").map((e) => e.socketId)
+        ).toEqual(["s3"]);
+    });
+
+    it("drops the open object together with the socket", () => {
+        PresenceStore.add("space-1", entry("s1", "u1"));
+        PresenceStore.setActiveObject("space-1", "s1", "a");
+
+        PresenceStore.remove("space-1", "s1");
+
+        expect(PresenceStore.listActiveObjects("space-1")).toEqual([]);
     });
 });
