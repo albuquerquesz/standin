@@ -1,15 +1,12 @@
 import { OAuthEmailUnverifiedError, OAUTH_PROVIDERS } from "@standin/contracts";
-import type { User } from "@standin/contracts";
 import { GlobalSettingsService, UserService } from "@standin/core";
 import { GithubProvider } from "@standin/infra";
 import type { GithubProfile } from "@standin/infra";
 import { buildGithubUserName } from "../utils/buildGithubUserName";
+import type { ResolvedSignInUser } from "@/lib/oauth/types";
 
 // How the person was found, which decides whether the photo is imported.
-export type ResolvedGithubUser = {
-    user: User;
-    outcome: "existing" | "linked" | "created";
-};
+export type ResolvedGithubUser = ResolvedSignInUser;
 
 type ResolveUserInput = {
     accessToken: string;

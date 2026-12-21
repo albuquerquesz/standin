@@ -10,10 +10,11 @@ import { sendError } from "@/utils/sendError";
 import { createToken } from "../../services/createToken";
 import { setTokenCookie } from "../../utils/setTokenCookie";
 import { resolveUser } from "../services/resolveUser";
-import { buildWebRedirectUrl } from "../utils/buildWebRedirectUrl";
+import { buildWebRedirectUrl } from "@/lib/oauth/buildWebRedirectUrl";
+import { needsProfilePicture } from "@/lib/oauth/needsProfilePicture";
 import { importGithubProfilePicture } from "../utils/importGithubProfilePicture";
 import { consumeOAuthStateCookie } from "../utils/oauthStateCookie";
-import { resolveOAuthErrorCode } from "../utils/resolveOAuthErrorCode";
+import { resolveOAuthErrorCode } from "@/lib/oauth/resolveOAuthErrorCode";
 
 export const callback: RequestHandler = async (req, res) => {
     if (!GithubProvider.isConfigured()) {
@@ -37,14 +38,10 @@ export const callback: RequestHandler = async (req, res) => {
             verifier,
         });
         const profile = await GithubProvider.getProfile(accessToken);
-        const { user, outcome } = await resolveUser({ accessToken, profile });
+        const resolved = await resolveUser({ accessToken, profile });
+        const { user } = resolved;
 
-        // A new person always gets the photo. A person who just linked gets it
-        // only when they have none. A person who was already linked keeps theirs.
-        const needsPhoto =
-            outcome === "created" ||
-            (outcome === "linked" && user.profilePictureUrl === null);
-        if (needsPhoto)
+        if (needsProfilePicture(resolved))
             await importGithubProfilePicture(user.id, profile.avatarUrl);
 
         setTokenCookie(res, createToken(user));

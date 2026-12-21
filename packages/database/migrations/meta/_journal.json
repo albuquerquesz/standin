@@ -204,6 +204,13 @@
       "when": 1794578266486,
       "tag": "0028_add_space_ambient_range",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797883560411,
+      "tag": "0029_add_oidc_oauth_provider",
+      "breakpoints": true
     }
   ]
 }

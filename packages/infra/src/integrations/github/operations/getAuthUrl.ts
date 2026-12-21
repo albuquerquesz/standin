@@ -1,5 +1,5 @@
 import { GITHUB_AUTHORIZE_URL, GITHUB_CODE_CHALLENGE_METHOD } from "../consts";
-import { buildCodeChallenge } from "../utils/pkce";
+import { buildCodeChallenge } from "../../oauth/pkce";
 import { requireConfig } from "../utils/requireConfig";
 
 type GetAuthUrlInput = {

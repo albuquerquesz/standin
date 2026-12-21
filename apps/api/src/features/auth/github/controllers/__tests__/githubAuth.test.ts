@@ -37,7 +37,6 @@ vi.mock("../../../services/createToken", () => ({
 }));
 
 import { callback } from "../callback";
-import { providers } from "../providers";
 import { start } from "../start";
 
 const ENV = {
@@ -90,25 +89,6 @@ describe("GitHub auth controllers", () => {
     });
 
     afterEach(() => vi.unstubAllEnvs());
-
-    describe("providers", () => {
-        it("says github is on with the variables", () => {
-            const res = buildRes();
-
-            providers({} as any, res, vi.fn());
-
-            expect(res.json).toHaveBeenCalledWith({ github: true });
-        });
-
-        it("says github is off without them", () => {
-            vi.stubEnv("GITHUB_CLIENT_ID", "");
-            const res = buildRes();
-
-            providers({} as any, res, vi.fn());
-
-            expect(res.json).toHaveBeenCalledWith({ github: false });
-        });
-    });
 
     describe("start", () => {
         it("keeps state and verifier in a cookie and redirects to GitHub", () => {

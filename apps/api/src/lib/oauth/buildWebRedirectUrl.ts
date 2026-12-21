@@ -1,4 +1,4 @@
-import { buildWebRootUrl } from "@/lib/oauth/buildWebRootUrl";
+import { buildWebRootUrl } from "./buildWebRootUrl";
 
 /**
  * Where the browser goes after the callback: the web root, which sends a

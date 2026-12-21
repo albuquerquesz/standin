@@ -12,6 +12,10 @@ describe("getOAuthErrorMessage", () => {
             OAUTH_ERROR_MESSAGES.EMAIL_UNVERIFIED,
         ],
         [
+            OAUTH_ERROR_CODES.OIDC_EMAIL_UNVERIFIED,
+            OAUTH_ERROR_MESSAGES.OIDC_EMAIL_UNVERIFIED,
+        ],
+        [
             OAUTH_ERROR_CODES.EXCHANGE_FAILED,
             OAUTH_ERROR_MESSAGES.EXCHANGE_FAILED,
         ],
@@ -26,9 +30,10 @@ describe("getOAuthErrorMessage", () => {
             OAUTH_ERROR_CODES.STATE_INVALID,
             OAUTH_ERROR_CODES.ACCESS_DENIED,
             OAUTH_ERROR_CODES.EMAIL_UNVERIFIED,
+            OAUTH_ERROR_CODES.OIDC_EMAIL_UNVERIFIED,
             OAUTH_ERROR_CODES.EXCHANGE_FAILED,
         ].map(getOAuthErrorMessage);
 
-        expect(new Set(messages).size).toBe(4);
+        expect(new Set(messages).size).toBe(messages.length);
     });
 });
