@@ -1,35 +1,10 @@
-import { PROFILE_PICTURE } from "@standin/contracts";
 import {
     GITHUB_AVATAR_MAX_REDIRECTS,
     GITHUB_AVATAR_SIZE,
     GITHUB_AVATAR_TIMEOUT_MS,
 } from "../consts/avatar";
+import { readLimitedBody } from "../../oauth/readLimitedBody";
 import { parseAvatarUrl } from "../utils/parseAvatarUrl";
-
-// Reads the body up to the size limit. Returns null when it is bigger.
-const readLimited = async (response: Response): Promise<Buffer | null> => {
-    const declared = Number(response.headers.get("content-length"));
-    if (declared > PROFILE_PICTURE.maxBytes) return null;
-    if (!response.body) return null;
-
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-    const reader = response.body.getReader();
-
-    for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        received += value.length;
-        if (received > PROFILE_PICTURE.maxBytes) {
-            await reader.cancel();
-            return null;
-        }
-        chunks.push(value);
-    }
-
-    return Buffer.concat(chunks);
-};
 
 // Downloads the avatar. A redirect is followed only to an allowed url.
 const download = async (start: URL): Promise<Buffer | null> => {
@@ -48,7 +23,7 @@ const download = async (start: URL): Promise<Buffer | null> => {
         }
 
         if (!response.ok) return null;
-        return readLimited(response);
+        return readLimitedBody(response);
     }
 
     return null;

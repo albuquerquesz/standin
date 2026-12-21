@@ -1,3 +1,4 @@
+import { providers } from "./providers";
 import { signup } from "./signup";
 import { signin } from "./signin";
 import { signout } from "./signout";
@@ -8,4 +9,5 @@ export const AuthController = {
     signin,
     signout,
     validate,
+    providers,
 };

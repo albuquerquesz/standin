@@ -56,3 +56,27 @@ export class OAuthExchangeFailedError extends BaseError {
         );
     }
 }
+
+// The OpenID Connect provider did not say the e-mail is verified, so the
+// account can be neither linked nor created.
+export class OidcEmailUnverifiedError extends BaseError {
+    constructor() {
+        super(
+            "The provider did not confirm the e-mail of this account.",
+            OAUTH_ERROR_CODES.OIDC_EMAIL_UNVERIFIED,
+            422
+        );
+    }
+}
+
+// Sign up and sign in with an e-mail and a password are turned off on the
+// instance.
+export class PasswordLoginDisabledError extends BaseError {
+    constructor() {
+        super(
+            "Sign in with an e-mail and a password is not enabled.",
+            "password_login_disabled",
+            404
+        );
+    }
+}

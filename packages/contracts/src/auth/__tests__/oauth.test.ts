@@ -8,6 +8,8 @@ import {
     OAuthExchangeFailedError,
     OAuthProviderDisabledError,
     OAuthStateInvalidError,
+    OidcEmailUnverifiedError,
+    PasswordLoginDisabledError,
 } from "../errors";
 import { AuthProvidersSchema } from "../schemas/auth-providers.schema";
 
@@ -30,6 +32,12 @@ describe("oauth errors", () => {
             OAUTH_ERROR_CODES.EXCHANGE_FAILED,
             502,
         ],
+        [
+            new OidcEmailUnverifiedError(),
+            OAUTH_ERROR_CODES.OIDC_EMAIL_UNVERIFIED,
+            422,
+        ],
+        [new PasswordLoginDisabledError(), "password_login_disabled", 404],
     ])("%o carries its fixed code and status", (error, code, status) => {
         expect(error).toBeInstanceOf(BaseError);
         expect(error.code).toBe(code);
@@ -47,16 +55,26 @@ describe("OAUTH_ERROR_CODES", () => {
 });
 
 describe("OAUTH_PROVIDERS", () => {
-    it("starts with github", () => {
-        expect(Object.values(OAUTH_PROVIDERS)).toEqual(["github"]);
+    it("has github and oidc", () => {
+        expect(Object.values(OAUTH_PROVIDERS)).toEqual(["github", "oidc"]);
     });
 });
 
 describe("AuthProvidersSchema", () => {
     it("takes the answer of the providers route", () => {
-        expect(AuthProvidersSchema.parse({ github: true })).toEqual({
+        const body = {
             github: true,
-        });
+            password: false,
+            oidc: { label: "Community" },
+        };
+
+        expect(AuthProvidersSchema.parse(body)).toEqual(body);
+    });
+
+    it("takes an instance without OIDC", () => {
+        const body = { github: false, password: true, oidc: null };
+
+        expect(AuthProvidersSchema.parse(body)).toEqual(body);
     });
 
     it("refuses a missing flag", () => {

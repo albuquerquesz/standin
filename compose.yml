@@ -65,6 +65,15 @@ services:
       ALLOW_SIGNUP: ${ALLOW_SIGNUP:-}
       ALLOW_ORGANIZATION_CREATION: ${ALLOW_ORGANIZATION_CREATION:-}
       ALLOW_SPACE_CREATION: ${ALLOW_SPACE_CREATION:-}
+      # Sign in with an OpenID Connect provider, see docs/oidc-login.md. Off
+      # while the first four are empty.
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_CALLBACK_URL: ${OIDC_CALLBACK_URL:-}
+      OIDC_LABEL: ${OIDC_LABEL:-}
+      OIDC_DEFAULT_ORGANIZATION_ID: ${OIDC_DEFAULT_ORGANIZATION_ID:-}
+      PASSWORD_LOGIN_ENABLED: ${PASSWORD_LOGIN_ENABLED:-}
     ports:
       # One port for all media, over UDP first and TCP as the fallback.
       - "${MEDIA_LISTEN_PORT:-44444}:${MEDIA_LISTEN_PORT:-44444}/udp"

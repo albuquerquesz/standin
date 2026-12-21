@@ -10,10 +10,10 @@ import { sendError } from "@/utils/sendError";
 import { createToken } from "../../services/createToken";
 import { setTokenCookie } from "../../utils/setTokenCookie";
 import { resolveUser } from "../services/resolveUser";
-import { buildWebRedirectUrl } from "../utils/buildWebRedirectUrl";
+import { buildWebRedirectUrl } from "@/lib/oauth/buildWebRedirectUrl";
 import { importGithubProfilePicture } from "../utils/importGithubProfilePicture";
 import { consumeOAuthStateCookie } from "../utils/oauthStateCookie";
-import { resolveOAuthErrorCode } from "../utils/resolveOAuthErrorCode";
+import { resolveOAuthErrorCode } from "@/lib/oauth/resolveOAuthErrorCode";
 
 export const callback: RequestHandler = async (req, res) => {
     if (!GithubProvider.isConfigured()) {

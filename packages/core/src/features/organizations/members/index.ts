@@ -1,6 +1,7 @@
 import { findActiveOrganizationMembers } from "./findActive";
 import { listOrganizationMemberEntries } from "./listEntries";
 import { listActiveOrganizationMembersWithProfile } from "./listActiveWithProfile";
+import { ensureOrganizationMember } from "./ensure";
 import { leaveOrganization } from "./leave";
 import { removeOrganizationMember } from "./remove";
 import { OrganizationMemberRepository } from "./repository";
@@ -23,6 +24,8 @@ export const OrganizationMemberService = {
     publishRemoved: publishOrganizationMemberRemoved,
     remove: removeOrganizationMember,
     leave: leaveOrganization,
+    // For a login that puts every person in one organization.
+    ensure: ensureOrganizationMember,
     findOwnerIds: OrganizationMemberRepository.findOwnerIds,
     findActiveAmong: OrganizationMemberRepository.findActiveAmong,
     // Hook for the socket: runs after someone joins or an invitation changes.

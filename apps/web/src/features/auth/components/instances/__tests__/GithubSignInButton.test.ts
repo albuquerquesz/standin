@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
+import type { AuthProviders } from "@standin/contracts";
 
 vi.mock("@/lib/api/url", () => ({ API_BASE_URL: "http://localhost:3001" }));
 vi.mock("@/lib/axios/api", () => ({ api: { get: vi.fn() } }));
@@ -9,7 +10,11 @@ vi.mock("@/lib/axios/api", () => ({ api: { get: vi.fn() } }));
 import { authProvidersQueryOptions } from "../../../queries/getAuthProviders";
 import { GithubSignInButton } from "../GithubSignInButton";
 
-const render = (providers: { github: boolean } | undefined) => {
+const render = (github: boolean | undefined) => {
+    const providers: AuthProviders | undefined =
+        github === undefined
+            ? undefined
+            : { github, password: true, oidc: null };
     const client = new QueryClient();
     if (providers) {
         client.setQueryData(authProvidersQueryOptions().queryKey, providers);
@@ -26,7 +31,7 @@ const render = (providers: { github: boolean } | undefined) => {
 
 describe("GithubSignInButton", () => {
     it("is a link to the API start route when GitHub is on", () => {
-        const html = render({ github: true });
+        const html = render(true);
 
         expect(html).toContain('href="http://localhost:3001/auth/github"');
         expect(html).toContain("Entrar com GitHub");
@@ -34,7 +39,7 @@ describe("GithubSignInButton", () => {
     });
 
     it("renders nothing when GitHub is off", () => {
-        expect(render({ github: false })).toBe("");
+        expect(render(false)).toBe("");
     });
 
     it("renders nothing while the providers are not known", () => {
