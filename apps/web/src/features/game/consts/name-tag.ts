@@ -15,7 +15,7 @@ export const NAME_TAG = {
     FONT_SIZE: 12,
     LINE_HEIGHT: 16,
     FONT_WEIGHT: 400,
-    // Inter sits a pixel higher in the line here than in a plain font.
+    // The text sits a pixel higher in the line here than in a plain font.
     TEXT_OFFSET_Y: 1,
     // The green dot that says the person is online.
     DOT_SIZE: 8,

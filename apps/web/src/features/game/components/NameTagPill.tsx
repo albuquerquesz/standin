@@ -50,7 +50,7 @@ export const NameTagPill = ({
         borderRadius: NAME_TAG.RADIUS,
         backgroundColor,
         color: NAME_TAG.TEXT_COLOR,
-        fontFamily: '"Inter Variable", Inter, system-ui, sans-serif',
+        fontFamily: '"DM Sans Variable", system-ui, sans-serif',
         fontSize: NAME_TAG.FONT_SIZE,
         fontWeight: NAME_TAG.FONT_WEIGHT,
         lineHeight: `${NAME_TAG.LINE_HEIGHT}px`,

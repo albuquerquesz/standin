@@ -1,11 +1,11 @@
 {
-    "name": "Stand!N",
-    "short_name": "Stand!N",
-    "description": "Open source virtual office with voice, video, screen share and chat in one place.",
+    "name": "BIP",
+    "short_name": "BIP",
+    "description": "Escritório virtual do BIP: voz, vídeo, tela e chat num só lugar.",
     "start_url": "/",
     "display": "standalone",
-    "background_color": "#0a0a0a",
-    "theme_color": "#0a0a0a",
+    "background_color": "#252738",
+    "theme_color": "#252738",
     "icons": [
         {
             "src": "/brand/icon-192.png",

@@ -1,0 +1,26 @@
+// BIP brand marks, drawn on the grid of the original raster logo.
+export const BRAND_INDIGO = "#7478E8";
+export const BRAND_INDIGO_DARK = "#252738";
+export const BRAND_CREAM = "#F6F5F0";
+
+export const LETTER_B =
+    "M400 385H468A10 10 0 0 1 478 395V450H565A105 105 0 0 1 565 660H495A105 105 0 0 1 390 555V395A10 10 0 0 1 400 385Z M493 525H558A27.5 27.5 0 0 1 558 580H493A15 15 0 0 1 478 565V540A15 15 0 0 1 493 525Z";
+
+// The lower right quarter of the "b" bowl, painted in indigo on the app icon.
+export const LETTER_B_QUARTER =
+    "M565 579.1A27.5 27.5 0 0 0 585.4 555H670A105 105 0 0 1 565 660Z";
+
+export const LETTER_I =
+    "M710 395H738A30 30 0 0 1 768 425V435A30 30 0 0 1 738 465H710A30 30 0 0 1 680 435V425A30 30 0 0 1 710 395Z M690 482H755A10 10 0 0 1 765 492V650A10 10 0 0 1 755 660H690A10 10 0 0 1 680 650V492A10 10 0 0 1 690 482Z";
+
+export const LETTER_P =
+    "M838 578A118 128 0 0 1 956 450A105 105 0 0 1 956 660H862V705A10 10 0 0 1 852 715H790A10 10 0 0 1 780 705V655A78 78 0 0 1 838 578Z M877 525H943A27.5 27.5 0 0 1 943 580H877A15 15 0 0 1 862 565V540A15 15 0 0 1 877 525Z";
+
+// The fold where the "p" passes over the "i".
+export const FOLD = "M780 515L838 578Q805 592 780 632Z";
+
+export const WORDMARK_VIEWBOX = "390 385 671 330";
+
+// Places the "b" (280 x 275) in the middle of a 100 x 100 icon.
+export const GLYPH_TRANSFORM =
+    "translate(22 22.5) scale(0.2) translate(-390 -385)";

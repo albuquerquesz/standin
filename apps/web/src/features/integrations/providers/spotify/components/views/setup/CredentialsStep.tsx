@@ -32,7 +32,7 @@ export const SpotifyCredentialsStep = ({ children }: Props) => (
         </div>
         {children}
         <AppNote>
-            O Standin confere o par com o Spotify ao salvar. O Client Secret é
+            O BIP confere o par com o Spotify ao salvar. O Client Secret é
             guardado cifrado e não aparece de novo.
         </AppNote>
     </div>
